@@ -313,6 +313,17 @@ export function inFilter(sessions: Session[], f: Filter): Session[] {
   return f === 'all' ? sessions : sessions.filter((s) => s.d === f);
 }
 
+export type LenFilter = 'all' | (typeof LENGTHS)[number];
+
+/** Which text length a run belongs to: the nearest of the choices to its word count. */
+export function lengthOf(s: Session): (typeof LENGTHS)[number] {
+  return LENGTHS.reduce((a, b) => (Math.abs(b - s.words) < Math.abs(a - s.words) ? b : a));
+}
+
+export function inLength(sessions: Session[], f: LenFilter): Session[] {
+  return f === 'all' ? sessions : sessions.filter((s) => lengthOf(s) === f);
+}
+
 export function result(
   chars: number,
   keys: number,

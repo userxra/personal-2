@@ -8,6 +8,8 @@ import {
   addSession,
   deleteSession,
   inFilter,
+  inLength,
+  type LenFilter,
   restoreSession,
   type Filter,
   fmtTime,
@@ -59,6 +61,10 @@ function Loaded({
   const [filter, setFilter] = useState<Filter>(() =>
     inFilter(data.sessions, getDevice()).length ? getDevice() : 'all',
   );
+  // Stats follow the length being practised.
+  const [len, setLen] = useState<LenFilter>(() =>
+    (LENGTHS as readonly number[]).includes(settings.len) ? (settings.len as LenFilter) : 'all',
+  );
   const remove = (s: Session) => {
     update((d) => deleteSession(d, s.t));
     toast({
@@ -72,6 +78,7 @@ function Loaded({
   const change = (patch: Partial<Settings>) => {
     const s = { ...settings, ...patch };
     update((d) => ({ ...d, settings: { ...INITIAL.settings, ...d.settings, ...patch } }));
+    if (patch.len) setLen(patch.len as LenFilter);
     next(s);
   };
 
@@ -80,7 +87,7 @@ function Loaded({
       <>
         <style>{STYLE}</style>
         <RunsPage
-          runs={inFilter(data.sessions, filter)}
+          runs={inLength(inFilter(data.sessions, filter), len)}
           limit={30}
           onBack={() => setView('main')}
           onDelete={remove}
@@ -104,6 +111,8 @@ function Loaded({
         sessions={data.sessions}
         filter={filter}
         onFilter={setFilter}
+        len={len}
+        onLen={setLen}
         onSeeAll={() => setView('all')}
         onDelete={remove}
       />
