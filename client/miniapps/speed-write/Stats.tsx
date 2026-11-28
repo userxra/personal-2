@@ -1,7 +1,16 @@
 import { Monitor, Smartphone } from 'lucide-react';
 import { cn, dayKey, SectionLabel } from '@miniapp/sdk';
 import { RunList } from './Runs';
-import { fmtTime, inFilter, totals, type Filter, type Session } from './logic';
+import {
+  fmtTime,
+  inFilter,
+  inLength,
+  LENGTHS,
+  totals,
+  type Filter,
+  type LenFilter,
+  type Session,
+} from './logic';
 
 const FILTERS: { id: Filter; label: string }[] = [
   { id: 'all', label: 'All' },
@@ -13,23 +22,28 @@ export function Stats({
   sessions,
   filter,
   onFilter,
+  len,
+  onLen,
   onSeeAll,
   onDelete,
 }: {
   sessions: Session[];
   filter: Filter;
   onFilter: (f: Filter) => void;
+  len: LenFilter;
+  onLen: (n: LenFilter) => void;
   onSeeAll: () => void;
   onDelete: (s: Session) => void;
 }) {
   if (sessions.length === 0) {
     return <p className="text-sm text-ink-faint">Finish a text and your stats appear here.</p>;
   }
-  const runs = inFilter(sessions, filter);
+  const runs = inLength(inFilter(sessions, filter), len);
   const today = dayKey();
   const t = totals(runs, (iso) => dayKey(new Date(iso)) === today);
   const recent = runs.slice(-6).reverse();
-  const count = (f: Filter) => inFilter(sessions, f).length;
+  const count = (f: Filter) => inLength(inFilter(sessions, f), len).length;
+  const countLen = (n: LenFilter) => inLength(inFilter(sessions, filter), n).length;
 
   return (
     <section className="space-y-4">
@@ -65,9 +79,34 @@ export function Stats({
         </div>
       </div>
 
+      <div
+        role="radiogroup"
+        aria-label="Show stats for text length"
+        className="flex rounded border border-line-strong p-0.5"
+      >
+        {(['all', ...LENGTHS] as LenFilter[]).map((n) => (
+          <button
+            key={n}
+            type="button"
+            role="radio"
+            aria-checked={len === n}
+            onClick={() => onLen(n)}
+            className={cn(
+              'inline-flex h-7 flex-1 items-center justify-center gap-1.5 rounded-sm text-xs transition-colors duration-150',
+              len === n
+                ? 'bg-accent text-accent-ink'
+                : 'text-ink-muted hover:text-ink active:bg-surface-2',
+            )}
+          >
+            {n === 'all' ? 'Any length' : `${n} words`}
+            <span className="opacity-60">{countLen(n)}</span>
+          </button>
+        ))}
+      </div>
+
       {runs.length === 0 ? (
         <p className="text-sm text-ink-faint">
-          No runs on {filter === 'pc' ? 'a computer' : 'a phone or tablet'} yet.
+          No runs here yet. Try another device or length above.
         </p>
       ) : (
         <>
