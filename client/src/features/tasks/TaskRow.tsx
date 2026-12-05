@@ -3,6 +3,7 @@ import { Flag, FolderKanban, ListTree, Sun } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { PARAM_OVERLAY } from '../../lib/backClose';
 import type { ProjectTaskCounts, Task } from '../../../../shared/types';
 import { Checkbox } from '../../components/ui/Checkbox';
 import { SkeletonBlock, SkeletonText } from '../../components/ui/Skeleton';
@@ -154,7 +155,7 @@ export function TaskRow({
         p.set('task', task.id);
         return p;
       },
-      { replace: false },
+      { replace: false, state: PARAM_OVERLAY },
     );
 
   return (

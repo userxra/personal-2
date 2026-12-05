@@ -35,7 +35,7 @@ import { usePictureTone } from './pictureTone';
 import { MiniappRuntime } from './Runtime';
 import { BadgeDot, FolderIcon, type Tone } from './tiles';
 import { useDragReorder } from './useDragReorder';
-import { inkClass, wallpaperStyle } from './wallpapers';
+import { inkClass, isPicture, wallpaperStyle } from './wallpapers';
 
 /** Small rounded buttons that sit on the wallpaper (Edit, Done, Add widget). */
 const PILL: Record<Tone, string> = {
@@ -77,7 +77,7 @@ export default function MiniappsPage() {
   const wallpaper = state.data?.settings.wallpaper;
   const wp = wallpaperStyle(wallpaper, usePictureTone(wallpaper));
   const tone: Tone = wp.ink;
-  const ink = inkClass(wp.ink, wallpaper?.kind === 'image');
+  const ink = inkClass(wp.ink, isPicture(wallpaper));
 
   const onError = (err: unknown) => toast({ message: errorMessage(err), tone: 'error' });
   const save = (keys: string[], removed?: string[], nextFolders?: Folders) =>

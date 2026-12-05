@@ -83,6 +83,9 @@ const NEEDS: Record<string, MiniappPermission> = {
   useMiniappList: 'system.apps',
   useMiniappUsage: 'system.usage.miniapps',
   useKernel: 'kernel.appData',
+  useAppFiles: 'app.files',
+  useStorageInfo: 'system.storage',
+  useAppManager: 'kernel.apps',
 };
 
 /** Paths of an app's files, relative to its folder. */

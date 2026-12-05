@@ -33,6 +33,7 @@ export async function catalog(): Promise<Record<string, MiniappCatalogEntry>> {
         granted: r.granted,
         reviewedAt: r.reviewedAt,
         decidedVersion: r.decidedVersion,
+        ...(r.system && { system: true }),
       },
     ]),
   );
@@ -116,6 +117,8 @@ export async function decide(
         requested,
         granted,
         manifest: input.manifest,
+        // Taken from the app's own definition, which the reviewer sees and approves.
+        system: !!input.manifest.system,
       };
     if (input.action === 'reject') {
       // Turning down an update leaves the approved version in the Store as it was.

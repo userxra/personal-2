@@ -1,7 +1,8 @@
 import { Ellipsis, Plus } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { closeParamOverlay, PARAM_OVERLAY } from '../../lib/backClose';
 import type { Expense, ExpenseSummary, Frequency, Subscription } from '../../../../shared/types';
 import { Page, PageHeader } from '../../components/shell/PageHeader';
 import { Button, IconButton } from '../../components/ui/Button';
@@ -78,6 +79,8 @@ export default function ExpensesPage() {
   const subs = useSubscriptions();
   const [period, setPeriod] = useState<Period>('all');
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const editId = params.get('entry');
   const now = monthKey(new Date());
   const [from, to] = periodRange(period, now);
@@ -197,11 +200,13 @@ export default function ExpensesPage() {
         </section>
       )}
 
-      <History onEdit={(id) => setParams({ entry: id })} />
+      <History onEdit={(id) => setParams({ entry: id }, { state: PARAM_OVERLAY })} />
       <EditExpense
         id={editId}
         categories={categories}
-        onClose={() => setParams({}, { replace: true })}
+        onClose={() =>
+          closeParamOverlay(location, navigate, () => setParams({}, { replace: true }))
+        }
       />
     </Page>
   );
@@ -755,7 +760,7 @@ function EditExpense({
   const confirm = useConfirm();
   const toast = useToast();
   return (
-    <Dialog open={!!id} onClose={onClose} title="Edit expense" placement="top">
+    <Dialog open={!!id} onClose={onClose} history={false} title="Edit expense" placement="top">
       <div className="p-4">
         {entry ? (
           <>

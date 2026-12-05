@@ -54,6 +54,7 @@ export default function StoreAppPage() {
       },
     );
   const live = isLive(m, state.data);
+  const system = !!state.data?.catalog[m.id]?.system;
   const status = statusOf(m, state.data);
   const grants = grantsOf(m, state.data);
   const approved = entryOf(m, state.data);
@@ -71,7 +72,7 @@ export default function StoreAppPage() {
         <div className="min-w-0">
           <h1 className="page-title">{m.name}</h1>
           <p className="mt-1 text-sm text-ink-faint">
-            {CATEGORY_LABEL[m.category]}
+            {system ? 'System app' : CATEGORY_LABEL[m.category]}
             {Widget && ' · Widget'}
             {live && enabled && <span className="text-ok"> · On your screen</span>}
           </p>
@@ -117,12 +118,18 @@ export default function StoreAppPage() {
               >
                 Open
               </Link>
-              <Button
-                className="flex-1"
-                onClick={() => change({ enabled: false }, `${m.name} removed from your screen`)}
-              >
-                Remove
-              </Button>
+              {system ? (
+                <p className="flex flex-1 items-center justify-center text-center text-xs text-ink-faint">
+                  Pre-installed: system apps can’t be removed
+                </p>
+              ) : (
+                <Button
+                  className="flex-1"
+                  onClick={() => change({ enabled: false }, `${m.name} removed from your screen`)}
+                >
+                  Remove
+                </Button>
+              )}
             </>
           ) : (
             <Button
@@ -230,7 +237,7 @@ export default function StoreAppPage() {
                 onClick={async () => {
                   const ok = await confirm({
                     title: `Delete ${m.name}'s data?`,
-                    message: 'Everything it saved is deleted for good.',
+                    message: 'Everything it saved, and any files it keeps, is deleted for good.',
                     confirmLabel: 'Delete data',
                     danger: true,
                   });

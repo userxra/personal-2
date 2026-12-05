@@ -15,13 +15,23 @@ export interface PictureTone {
 }
 
 const FALLBACK: PictureTone = { ink: 'light', bar: 'light' };
-const cacheKey = (version: string) => `miniapp:tone:${version}`;
+const cacheKey = (key: string) => `miniapp:tone:${key}`;
 /** Above this mean luminance (0 to 1), dark text reads better than white. */
 const BRIGHT = 0.6;
 
-export const pictureUrl = (version: string) => `${API_BASE}/miniapps/wallpaper/${version}`;
+/** A wallpaper picture's address and a key for remembering its tone (null: not a picture). */
+export function pictureOf(w: MiniappWallpaper | undefined): { key: string; url: string } | null {
+  if (w?.kind === 'image')
+    return { key: w.version, url: `${API_BASE}/miniapps/wallpaper/${w.version}` };
+  if (w?.kind === 'file') return { key: `f-${w.id}`, url: wallpaperFileUrl(w.id) };
+  return null;
+}
 
-function measure(version: string): Promise<PictureTone> {
+/** One of the owner's wallpaper pictures (Documents / Miniapps / wallpaper), or its thumbnail. */
+export const wallpaperFileUrl = (id: string, thumb = false) =>
+  `${API_BASE}/miniapps/wallpapers/${id}/${thumb ? 'thumb' : 'file'}`;
+
+function measure({ key, url }: { key: string; url: string }): Promise<PictureTone> {
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
@@ -59,7 +69,7 @@ function measure(version: string): Promise<PictureTone> {
           ink: lum(0, Math.round(h * 0.65)) > BRIGHT ? 'dark' : 'light',
           bar: lum(Math.round(h * 0.88), h) > BRIGHT ? 'dark' : 'light',
         };
-        writeJSON(cacheKey(version), tone);
+        writeJSON(cacheKey(key), tone);
         resolve(tone);
       } catch {
         // A picture from another origin can't be read; white labels on a shade are safe.
@@ -67,21 +77,21 @@ function measure(version: string): Promise<PictureTone> {
       }
     };
     img.onerror = () => resolve(FALLBACK);
-    img.src = pictureUrl(version);
+    img.src = url;
   });
 }
 
 /** The picture's tone (null for wallpapers that aren't pictures, and until it is known). */
 export function usePictureTone(w: MiniappWallpaper | undefined): PictureTone | null {
-  const version = w?.kind === 'image' ? w.version : '';
+  const picture = pictureOf(w);
+  const key = picture?.key ?? '';
   const q = useQuery({
-    queryKey: ['miniapps', 'tone', version],
-    queryFn: () => measure(version),
-    enabled: !!version,
+    queryKey: ['miniapps', 'tone', key],
+    queryFn: () => measure(picture!),
+    enabled: !!picture,
     staleTime: Infinity,
     gcTime: Infinity,
-    initialData: () =>
-      version ? (readJSON<PictureTone>(cacheKey(version)) ?? undefined) : undefined,
+    initialData: () => (key ? (readJSON<PictureTone>(cacheKey(key)) ?? undefined) : undefined),
   });
-  return version ? (q.data ?? null) : null;
+  return picture ? (q.data ?? null) : null;
 }

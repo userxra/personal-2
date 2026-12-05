@@ -431,9 +431,11 @@ export interface DocumentFolder {
   createdAt: string;
   updatedAt: string;
   /**
-   * A folder the app manages: `entries` (the top "Entries" folder), `entries:<kind>` (its
-   * Journal, Writing and Ideas folders) or `<kind>:<entry id>` (one entry's attachments). Such
-   * folders can't be renamed or moved in Documents (they follow their entry); null otherwise.
+   * A folder the site manages for something else (a "managed" folder): `entries` (the top
+   * "Entries" folder), `entries:<kind>` (its Journal, Writing and Ideas folders), `<kind>:<entry
+   * id>` (one entry's attachments), `miniapps` (the top "Miniapps" folder) or `miniapps:<app id>`
+   * (one miniapp's files). Documents can't rename, move or delete them or put anything in them,
+   * and the files in an entry's or app's own folder are changed only from there. Null otherwise.
    */
   reservedFor: string | null;
 }
@@ -1090,8 +1092,60 @@ export interface ActivityRequest {
 
 // ---------------------------------------------------------------- Miniapps
 /** The miniapps screen's background: a built-in template, or an uploaded picture. */
+/**
+ * The miniapps screen's background: a built-in template, one of the owner's pictures (a file in
+ * Documents / Miniapps / wallpaper), or the single picture of the first wallpaper version
+ * (`image`, still shown until the owner deletes it).
+ */
 export type MiniappWallpaper =
-  { kind: 'template'; id: string } | { kind: 'image'; version: string };
+  | { kind: 'template'; id: string }
+  | { kind: 'file'; id: string }
+  | { kind: 'image'; version: string };
+
+/** The owner's own wallpaper pictures. */
+export interface MiniappWallpapers {
+  /** Oldest first. */
+  items: DocumentFile[];
+  /** The picture from the first wallpaper version, if it is still there. */
+  legacy: { version: string } | null;
+  /** At most this many pictures (the legacy one counts). */
+  limit: number;
+}
+
+/** What miniapps may keep in Documents (bytes are stored sizes). */
+export interface MiniappFileLimits {
+  /** Files one app may keep. */
+  files: number;
+  /** Bytes one app may keep. */
+  bytes: number;
+  /** Bytes one upload may have. */
+  fileBytes: number;
+  /** Bytes all miniapps together may keep. */
+  allBytes: number;
+}
+
+/** One miniapp's files (Documents / Miniapps / <app id>). */
+export interface MiniappFiles {
+  /** Oldest first. */
+  items: DocumentFile[];
+  used: { files: number; bytes: number };
+  /** Bytes all miniapps keep together. */
+  allUsed: number;
+  limits: MiniappFileLimits;
+}
+
+/** What is stored where (Settings and Storage apps, `system.storage`). The vault isn't counted. */
+export interface StorageInfo {
+  /** Everything in Documents. */
+  total: { bytes: number; files: number };
+  /** Documents split by who manages the files. */
+  areas: { id: 'documents' | 'entries' | 'miniapps'; bytes: number; files: number }[];
+  /** Entry attachments by kind. */
+  entries: { kind: EntryKind; bytes: number; files: number; entries: number }[];
+  /** Per miniapp: its saved data (bytes of JSON) and its files. `wallpaper` is the screen's own. */
+  apps: { id: string; dataBytes: number; fileBytes: number; files: number }[];
+  limits: MiniappFileLimits & { wallpapers: number };
+}
 
 export interface MiniappSettings {
   wallpaper: MiniappWallpaper;
@@ -1149,8 +1203,11 @@ export type MiniappPermission =
   | 'app.notify'
   | 'account.profile'
   | 'system.apps'
+  | 'app.files'
   | 'system.usage.miniapps'
-  | 'kernel.appData';
+  | 'system.storage'
+  | 'kernel.appData'
+  | 'kernel.apps';
 
 export type MiniappPermissionTier = 'normal' | 'sensitive' | 'system' | 'kernel';
 
@@ -1183,6 +1240,11 @@ export interface MiniappCatalogEntry {
   reviewedAt: string;
   /** The version the last decision was about (a turned-down update differs from `version`). */
   decidedVersion: string;
+  /**
+   * A system app (Settings, Storage): once published it is on every screen without being got
+   * from the Store, and it can't be removed.
+   */
+  system?: boolean;
 }
 
 /** What the app said about itself when it was reviewed. */
@@ -1196,6 +1258,8 @@ export interface MiniappManifestSnapshot {
   reasons: Partial<Record<MiniappPermission, string>>;
   /** SHA-256 of its source files when reviewed (shows code changed under the same version). */
   fingerprint: string | null;
+  /** It says it is a system app (pre-installed, can't be removed). */
+  system?: boolean;
 }
 
 export interface MiniappReviewEvent {

@@ -10,12 +10,38 @@ export type {
   MiniappIconSpec,
   MiniappPermission,
 } from './types';
-export { useMiniapp, usePermission } from './context';
+export { useMiniapp, useOpenPlace, usePermission } from './context';
+export type { MiniappPlaceLink, MiniappSummary } from './context';
 export { useAppData } from './data';
 export type { AppData } from './data';
 export { addDays, dateOf, dayKey, useNow } from './dates';
 export { useStatusBarColor } from './statusBar';
 export { useView } from './view';
-export { useAccountProfile, useKernel, useMiniappList, useMiniappUsage } from './gateway';
-export type { MiniappListItem, Reach } from './gateway';
-export { Button, Card, cn, IconButton, SectionLabel, useToast } from './ui';
+export {
+  useAccountProfile,
+  useAppFiles,
+  useAppManager,
+  useKernel,
+  useMiniappList,
+  useMiniappUsage,
+  usePermissionInfo,
+  useStorageInfo,
+} from './gateway';
+export type { AppFile, AppFiles, MiniappListItem, Reach } from './gateway';
+export type {
+  MiniappFileLimits,
+  MiniappPermissionInfo,
+  MiniappPermissionTier,
+  StorageInfo,
+} from '../../../../../shared/types';
+export {
+  Button,
+  Card,
+  cn,
+  formatBytes,
+  IconButton,
+  SectionLabel,
+  useBackToClose,
+  useConfirm,
+  useToast,
+} from './ui';

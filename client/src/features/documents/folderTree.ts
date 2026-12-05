@@ -17,10 +17,55 @@ export function entryOfFolder(f: Pick<DocumentFolder, 'reservedFor'> | undefined
   return m ? { type: m[1] as 'journal' | 'writing' | 'note', id: m[2]! } : null;
 }
 
-/** A short note on what a reserved folder is for (null for ordinary folders). */
+/**
+ * Who manages a managed folder (`reservedFor`): one entry, one miniapp, or (the folders above
+ * them) entries or miniapps in general. Null for ordinary folders. Documents shows managed
+ * folders in their own colour and offers no way to change them, nor the files in an entry's or
+ * app's own folder (the server refuses it too).
+ */
+export type Manager =
+  | { kind: 'entry'; ref: Ref }
+  | { kind: 'app'; appId: string }
+  | { kind: 'entries' }
+  | { kind: 'miniapps' };
+
+export function managerOf(f: Pick<DocumentFolder, 'reservedFor'> | undefined): Manager | null {
+  const key = f?.reservedFor;
+  if (!key) return null;
+  const entry = entryOfFolder(f);
+  if (entry) return { kind: 'entry', ref: entry };
+  if (key.startsWith('miniapps:')) return { kind: 'app', appId: key.slice(9) };
+  return key === 'miniapps' ? { kind: 'miniapps' } : { kind: 'entries' };
+}
+
+export const isManaged = (f: Pick<DocumentFolder, 'reservedFor'> | undefined | null) =>
+  !!f?.reservedFor;
+
+/** The entry or app that manages a file (null: the file is the owner's to change). */
+export function fileManager(
+  tree: FolderTree,
+  file: Pick<DocumentFile, 'folderId'>,
+): Extract<Manager, { kind: 'entry' | 'app' }> | null {
+  const m = managerOf(file.folderId ? tree.byId.get(file.folderId) : undefined);
+  return m?.kind === 'entry' || m?.kind === 'app' ? m : null;
+}
+
+const appName = (id: string) => (id === 'wallpaper' ? 'Wallpaper' : `the ${id} miniapp`);
+
+/** "Managed by an entry", "Managed by Wallpaper"... */
+export function managedLabel(m: Manager): string {
+  if (m.kind === 'entry') return 'Managed by its entry';
+  if (m.kind === 'app') return `Managed by ${appName(m.appId)}`;
+  return m.kind === 'entries' ? 'Managed for entries' : 'Managed for miniapps';
+}
+
+/** A short note on what a managed folder is for (null for ordinary folders). */
 export function reservedNote(f: Pick<DocumentFolder, 'reservedFor'> | undefined): string | null {
-  if (!f?.reservedFor) return null;
-  return entryOfFolder(f) ? 'An entry’s attachments' : 'Attachments of entries';
+  const m = managerOf(f);
+  if (!m) return null;
+  if (m.kind === 'entry') return 'An entry’s attachments';
+  if (m.kind === 'app') return m.appId === 'wallpaper' ? 'Wallpaper pictures' : 'A miniapp’s files';
+  return m.kind === 'entries' ? 'Attachments of entries' : 'Files kept by miniapps';
 }
 
 export const byName = (a: string, b: string) =>

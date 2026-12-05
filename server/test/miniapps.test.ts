@@ -3,9 +3,9 @@ import sharp from 'sharp';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { app, loggedInAs, signedUpAgent } from './helpers.js';
 import { memoryFiles } from './memory.js';
-import { publishForTest } from './memory3.js';
+import { miniappRepo, publishForTest } from './memory3.js';
 
-const png = () =>
+const pngOf = () =>
   sharp({ create: { width: 40, height: 80, channels: 3, background: '#224466' } })
     .png()
     .toBuffer();
@@ -167,32 +167,82 @@ describe('miniapps', () => {
     expect((await b.agent.get('/api/miniapps/apps/teeth/data').expect(200)).body.data).toBeNull();
   });
 
-  it('sets a template or an uploaded wallpaper, replacing the old picture', async () => {
+  it('keeps up to 15 wallpaper pictures in Documents / Miniapps / wallpaper', async () => {
     const { agent } = await signedUpAgent();
-    const up = await agent
-      .post('/api/miniapps/wallpaper')
-      .attach('image', await png(), 'w.png')
-      .expect(200);
-    const version = up.body.settings.wallpaper.version as string;
-    expect(up.body.settings.wallpaper).toEqual({ kind: 'image', version });
-    const img = await agent.get(`/api/miniapps/wallpaper/${version}`).expect(200);
-    expect(img.headers['content-type']).toBe('image/webp');
-    const files = () => [...memoryFiles.keys()].filter((k) => k.includes('/miniapps/'));
-    expect(files()).toHaveLength(1);
-    const again = await agent
-      .post('/api/miniapps/wallpaper')
-      .attach('image', await png(), 'w.png')
-      .expect(200);
-    expect(files()).toHaveLength(1);
-    await agent.get(`/api/miniapps/wallpaper/${version}`).expect(404);
+    const upload = () => agent.post('/api/miniapps/wallpapers').attach('file', png, 'w.png');
+    const png = await pngOf();
+    const first = (await upload().expect(201)).body.file;
+    expect(first).toMatchObject({ mime: 'image/png', hasThumb: true });
+    const folders = (await agent.get('/api/documents/folders').expect(200)).body.items;
+    const folder = folders.find((f: { id: string }) => f.id === first.folderId);
+    expect(folder).toMatchObject({ name: 'wallpaper', reservedFor: 'miniapps:wallpaper' });
+    expect(folders.find((f: { id: string }) => f.id === folder.parentId)).toMatchObject({
+      name: 'Miniapps',
+      reservedFor: 'miniapps',
+    });
+
+    const set = await agent.put('/api/miniapps/wallpaper').send({ file: first.id }).expect(200);
+    expect(set.body.settings.wallpaper).toEqual({ kind: 'file', id: first.id });
+    await agent.get(`/api/miniapps/wallpapers/${first.id}/file`).expect(200);
+    await agent.get(`/api/miniapps/wallpapers/${first.id}/thumb`).expect(200);
+    await agent.put('/api/miniapps/wallpaper').send({ file: 'nope' }).expect(404);
+
+    for (let i = 1; i < 15; i++) await upload().expect(201);
+    const full = await upload().expect(409);
+    expect(full.body.error.code).toBe('MINIAPP_FILE_LIMIT');
+    const list = (await agent.get('/api/miniapps/wallpapers').expect(200)).body;
+    expect(list).toMatchObject({ legacy: null, limit: 15 });
+    expect(list.items).toHaveLength(15);
+
+    // Deleting the picture in use goes back to the default.
+    const after = await agent.delete(`/api/miniapps/wallpapers/${first.id}`).expect(200);
+    expect(after.body.settings.wallpaper).toEqual({ kind: 'template', id: 'plain' });
+    await agent.get(`/api/miniapps/wallpapers/${first.id}/file`).expect(404);
+    // Only pictures; and a document elsewhere is never a wallpaper.
+    await agent
+      .post('/api/miniapps/wallpapers')
+      .attach('file', Buffer.from('x'), { filename: 'x.txt', contentType: 'text/plain' })
+      .expect(400);
+    const loose = (await agent.post('/api/documents').attach('file', png, 'p.png').expect(201)).body
+      .document;
+    await agent.put('/api/miniapps/wallpaper').send({ file: loose.id }).expect(404);
+    await agent.get(`/api/miniapps/wallpapers/${loose.id}/file`).expect(404);
     const tpl = await agent.put('/api/miniapps/wallpaper').send({ template: 'dawn' }).expect(200);
     expect(tpl.body.settings.wallpaper).toEqual({ kind: 'template', id: 'dawn' });
-    expect(files()).toHaveLength(0);
-    await agent.get(`/api/miniapps/wallpaper/${again.body.settings.wallpaper.version}`).expect(404);
+  });
+
+  it('keeps the first version’s picture, listed and counted, until it is deleted', async () => {
+    const { agent, user } = await signedUpAgent();
+    const version = 'aaaaaaaaaaaaaaaa';
+    const path = `users/${user.id}/miniapps/wallpaper-${version}`;
+    memoryFiles.set(path, { data: await pngOf(), contentType: 'image/webp' });
+    await miniappRepo.setSettings(user.id, {
+      wallpaper: { kind: 'image', version },
+      wallpaperPath: path,
+    });
+    const list = (await agent.get('/api/miniapps/wallpapers').expect(200)).body;
+    expect(list.legacy).toEqual({ version });
+    await agent.get(`/api/miniapps/wallpaper/${version}`).expect(200);
+    // Choosing something else keeps it.
+    await agent.put('/api/miniapps/wallpaper').send({ template: 'dawn' }).expect(200);
+    await agent.get(`/api/miniapps/wallpaper/${version}`).expect(200);
+    const back = await agent.put('/api/miniapps/wallpaper').send({ image: version }).expect(200);
+    expect(back.body.settings.wallpaper).toEqual({ kind: 'image', version });
+    for (let i = 0; i < 14; i++)
+      await agent
+        .post('/api/miniapps/wallpapers')
+        .attach('file', await pngOf(), 'w.png')
+        .expect(201);
     await agent
-      .post('/api/miniapps/wallpaper')
-      .attach('image', Buffer.from('not an image'), { filename: 'x.png', contentType: 'image/png' })
-      .expect(400);
+      .post('/api/miniapps/wallpapers')
+      .attach('file', await pngOf(), 'w.png')
+      .expect(409);
+
+    const gone = await agent.delete('/api/miniapps/wallpapers/legacy').expect(200);
+    expect(gone.body.settings.wallpaper).toEqual({ kind: 'template', id: 'plain' });
+    expect(memoryFiles.has(path)).toBe(false);
+    await agent.get(`/api/miniapps/wallpaper/${version}`).expect(404);
+    await agent.delete('/api/miniapps/wallpapers/legacy').expect(404);
   });
 });
 

@@ -3,7 +3,8 @@ import * as documents from '../data/documentRepo.js';
 import * as folders from '../data/folderRepo.js';
 import * as links from '../data/linkRepo.js';
 import * as storage from '../data/storage.js';
-import { notFound } from '../lib/errors.js';
+import { AppError, notFound } from '../lib/errors.js';
+import { fileChangeAllowed, folderChangeAllowed, type FileChange } from '../permissions.js';
 import { logger } from '../lib/logger.js';
 import { matchesAll, normalizeTags, queryTokens } from '../lib/text.js';
 import { notifyChange, type Ctx } from './context.js';
@@ -62,21 +63,58 @@ export function cleanName(name: string): string {
   return cleaned || 'file';
 }
 
-/** 404s unless `folderId` is null (top level) or an existing folder. */
-export async function requireFolderOrRoot(uid: string, folderId: string | null): Promise<void> {
-  if (folderId && !(await folders.get(uid, folderId))) {
-    throw notFound('That folder no longer exists');
-  }
+/** 404s unless `folderId` is null (top level) or an existing folder; returns the folder. */
+export async function requireFolderOrRoot(
+  uid: string,
+  folderId: string | null,
+): Promise<folders.FolderRecord | null> {
+  if (!folderId) return null;
+  const folder = await folders.get(uid, folderId);
+  if (!folder) throw notFound('That folder no longer exists');
+  return folder;
+}
+
+/** Who manages a managed folder, for messages ("an entry", "a miniapp"). */
+const managerOf = (key: string | null | undefined) =>
+  key?.startsWith('miniapps') ? 'a miniapp' : 'an entry';
+
+export const managedFolderRefusal = (folder: { reservedFor?: string | null }) =>
+  new AppError(
+    409,
+    'FOLDER_MANAGED',
+    `This folder is managed by ${managerOf(folder.reservedFor)}: change it from there, not in Documents`,
+  );
+
+export const managedFileRefusal = (folder: { reservedFor?: string | null } | null) =>
+  new AppError(
+    409,
+    'FILE_MANAGED',
+    `This file is managed by ${managerOf(folder?.reservedFor)}: rename, move or delete it from there`,
+  );
+
+/** Throws unless Documents may put things into `folder` (not into a managed folder). */
+export function requireAddInto(folder: { reservedFor?: string | null } | null): void {
+  if (folder && !folderChangeAllowed(folder, 'addInto')) throw managedFolderRefusal(folder);
+}
+
+/** Throws unless Documents may make `change` to a file in `folder`. */
+export function requireFileChange(
+  folder: { reservedFor?: string | null } | null,
+  change: FileChange,
+): void {
+  if (!fileChangeAllowed(folder, change)) throw managedFileRefusal(folder);
 }
 
 export async function uploadDocument(
   ctx: Ctx,
   file: { buffer: Buffer; originalname: string; mimetype: string },
-  opts: { folderId?: string | null },
+  /** `managed`: an entry or miniapp storing into its own managed folder. */
+  opts: { folderId?: string | null; managed?: boolean },
 ): Promise<DocumentFile> {
   const folderId = opts.folderId || null;
   // Checked before anything is stored, so a bad target never leaves orphaned bytes.
-  await requireFolderOrRoot(ctx.userId, folderId);
+  const folder = await requireFolderOrRoot(ctx.userId, folderId);
+  if (!opts.managed) requireAddInto(folder);
 
   const id = documents.newId(ctx.userId);
   const dir = `users/${ctx.userId}/documents/${id}`;
@@ -184,7 +222,13 @@ export async function updateDocument(
 ): Promise<DocumentFile> {
   const current = await documents.get(ctx.userId, id);
   if (!current) throw notFound('This file no longer exists');
-  if (input.folderId !== undefined) await requireFolderOrRoot(ctx.userId, input.folderId);
+  const renaming = input.name !== undefined && cleanName(input.name) !== current.name;
+  const moving = input.folderId !== undefined && input.folderId !== current.folderId;
+  if (renaming || moving) {
+    const here = await requireFolderOrRoot(ctx.userId, current.folderId).catch(() => null);
+    requireFileChange(here, renaming ? 'rename' : 'move');
+  }
+  if (moving) requireAddInto(await requireFolderOrRoot(ctx.userId, input.folderId!));
   const next = {
     name: input.name !== undefined ? cleanName(input.name) : current.name,
     folderId: input.folderId !== undefined ? input.folderId : current.folderId,
@@ -224,7 +268,14 @@ export async function removeStoredDocument(uid: string, id: string): Promise<boo
   return true;
 }
 
+/** Documents' delete: refused for a file an entry or miniapp manages. */
 export async function deleteDocument(ctx: Ctx, id: string): Promise<void> {
+  const current = await documents.get(ctx.userId, id);
+  if (!current) throw notFound('This file no longer exists');
+  requireFileChange(
+    await requireFolderOrRoot(ctx.userId, current.folderId).catch(() => null),
+    'delete',
+  );
   if (!(await removeStoredDocument(ctx.userId, id))) throw notFound('This file no longer exists');
   notifyChange(ctx, 'document', id);
 }

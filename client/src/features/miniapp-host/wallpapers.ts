@@ -1,5 +1,5 @@
 import type { MiniappWallpaper } from '../../../../shared/types';
-import { pictureUrl, type PictureTone } from './pictureTone';
+import { pictureOf, type PictureTone } from './pictureTone';
 
 /**
  * Backgrounds for the miniapps screen: the site's own colours (they follow dark/light mode), a
@@ -35,16 +35,21 @@ export function wallpaperStyle(
   background: string;
   ink: 'theme' | 'light' | 'dark';
 } {
-  if (w?.kind === 'image') {
+  const picture = pictureOf(w);
+  if (picture) {
     const light = tone?.ink === 'dark';
     const shade = light ? 'rgb(255 255 255 / 0.1)' : 'rgb(0 0 0 / 0.22)';
     return {
-      background: `linear-gradient(${shade}, ${shade}), url("${pictureUrl(w.version)}") center / cover no-repeat`,
+      background: `linear-gradient(${shade}, ${shade}), url("${picture.url}") center / cover no-repeat`,
       ink: light ? 'dark' : 'light',
     };
   }
   return WALLPAPERS.find((x) => w?.kind === 'template' && x.id === w.id) ?? DEFAULT_WALLPAPER;
 }
+
+/** The wallpaper is a picture (the owner's own), not a template. */
+export const isPicture = (w: MiniappWallpaper | undefined) =>
+  w?.kind === 'image' || w?.kind === 'file';
 
 /** Text colour classes for labels on a wallpaper. */
 export const inkClass = (ink: 'theme' | 'light' | 'dark', onPicture = false) =>

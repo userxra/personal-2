@@ -21,3 +21,11 @@ export const documentUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: MAX_DOCUMENT_BYTES, files: 1, fields: 5 },
 }).single('file');
+
+export const MAX_MINIAPP_FILE_BYTES = 10 * 1024 * 1024;
+
+/** Miniapp files and wallpaper pictures: one file in the field `file` (limits in miniappFileService). */
+export const miniappFileUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: MAX_MINIAPP_FILE_BYTES, files: 1, fields: 5 },
+}).single('file');

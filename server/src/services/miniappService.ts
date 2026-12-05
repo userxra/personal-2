@@ -1,17 +1,18 @@
-import { randomBytes } from 'node:crypto';
 import type {
+  DocumentFile,
   MiniappData,
   MiniappFolder,
   MiniappInstall,
   MiniappSettings,
   MiniappState,
   MiniappWallpaper,
+  MiniappWallpapers,
 } from '../../../shared/types.js';
 import * as repo from '../data/miniappRepo.js';
 import * as storage from '../data/storage.js';
 import { AppError, badRequest, notFound } from '../lib/errors.js';
 import { notifyChange, type Ctx } from './context.js';
-import { processImage } from './imageService.js';
+import * as files from './miniappFileService.js';
 import { catalog, requireGrant, requirePublished } from './miniappReviewService.js';
 
 /**
@@ -22,6 +23,17 @@ export const MAX_JSON = 300_000;
 const DEFAULT_WALLPAPER: MiniappWallpaper = { kind: 'template', id: 'plain' };
 const wallpaperPath = (uid: string, version: string) =>
   `users/${uid}/miniapps/wallpaper-${version}`;
+/** The wallpaper's pictures are kept like a miniapp's files, under this id. */
+export const WALLPAPER_APP = 'wallpaper';
+/** At most this many pictures of one's own (the first version's single picture counts). */
+export const MAX_WALLPAPERS = 15;
+
+/**
+ * System apps (Settings, Storage): once a reviewer publishes one it is on every screen without
+ * being got from the Store, and can't be removed.
+ */
+export const isSystemApp = (entry: { status: string; system?: boolean } | null | undefined) =>
+  entry?.status === 'published' && !!entry.system;
 
 export async function getState(ctx: Ctx, canReview = false): Promise<MiniappState> {
   const [settings, apps, reviewed] = await Promise.all([
@@ -38,13 +50,34 @@ export async function getState(ctx: Ctx, canReview = false): Promise<MiniappStat
       layout: settings.layout ?? null,
       folders: settings.folders ?? {},
     },
-    apps: Object.fromEntries(
-      apps.map((a): [string, MiniappInstall] => [
-        a.id,
-        { enabled: a.enabled, onHome: a.onHome, hasData: a.hasData, updatedAt: a.updatedAt },
-      ]),
-    ),
+    apps: {
+      ...Object.fromEntries(
+        Object.entries(reviewed)
+          .filter(([, e]) => isSystemApp(e))
+          .map(([id, e]): [string, MiniappInstall] => [
+            id,
+            { enabled: true, onHome: false, hasData: false, updatedAt: e.reviewedAt },
+          ]),
+      ),
+      ...Object.fromEntries(
+        apps.map((a): [string, MiniappInstall] => [
+          a.id,
+          {
+            enabled: a.enabled || isSystemApp(reviewed[a.id]),
+            onHome: a.onHome,
+            hasData: a.hasData,
+            updatedAt: a.updatedAt,
+          },
+        ]),
+      ),
+    },
   };
+}
+
+/** Whether the app is on this account's screen (got from the Store, or a system app). */
+export async function isInstalled(uid: string, appId: string): Promise<boolean> {
+  const [install, reviewed] = await Promise.all([repo.get(uid, appId), catalog()]);
+  return !!install?.enabled || isSystemApp(reviewed[appId]);
 }
 
 /** Enable ("install") or disable ("uninstall") an app, and show its widget on Home or not. */
@@ -57,6 +90,8 @@ export async function setInstall(
   // screen is always possible.
   if (patch.enabled) await requirePublished(appId);
   if (patch.onHome) await requireGrant(appId, 'app.widget');
+  if (patch.enabled === false && isSystemApp((await catalog())[appId]))
+    throw new AppError(409, 'MINIAPP_SYSTEM', 'A system app can’t be removed');
   // A disabled app's widget leaves Home too.
   const next = patch.enabled === false ? { ...patch, onHome: false } : patch;
   await repo.setInstall(ctx.userId, appId, next);
@@ -143,44 +178,86 @@ export async function putData(
   return { rev: result.rev, updatedAt: result.at };
 }
 
-/** The Store's "Delete data". */
+/** The Store's "Delete data": its saved data and its files. */
 export async function deleteData(ctx: Ctx, appId: string): Promise<void> {
   await repo.clearData(ctx.userId, appId);
+  await files.clearFiles(ctx, appId);
   notifyChange(ctx, 'miniapp', appId);
 }
 
 // ---------------------------------------------------------------- wallpaper
-export async function setTemplateWallpaper(ctx: Ctx, id: string): Promise<MiniappSettings> {
+/**
+ * Built-in templates, or pictures of one's own: up to MAX_WALLPAPERS, kept as files in
+ * Documents / Miniapps / wallpaper through miniappFileService (resized, re-encoded and stripped
+ * of metadata such as location on upload, with a thumbnail). The first version kept one picture
+ * outside Documents (`wallpaperPath`); it stays, listed with the others, until it is deleted.
+ */
+const legacyVersion = (path: string | null | undefined) =>
+  path?.match(/wallpaper-([0-9a-f]{16})$/)?.[1] ?? null;
+
+export async function listWallpapers(ctx: Ctx): Promise<MiniappWallpapers> {
+  const [settings, own] = await Promise.all([
+    repo.getSettings(ctx.userId),
+    files.listFiles(ctx, WALLPAPER_APP),
+  ]);
+  const version = legacyVersion(settings.wallpaperPath);
+  return { items: own.items, legacy: version ? { version } : null, limit: MAX_WALLPAPERS };
+}
+
+export async function uploadWallpaper(
+  ctx: Ctx,
+  file: { buffer: Buffer; originalname: string; mimetype: string },
+): Promise<DocumentFile> {
   const settings = await repo.getSettings(ctx.userId);
-  await repo.setSettings(ctx.userId, {
-    wallpaper: { kind: 'template', id },
-    wallpaperPath: null,
+  return files.uploadFile(ctx, WALLPAPER_APP, file, {
+    imagesOnly: true,
+    maxFiles: MAX_WALLPAPERS - (legacyVersion(settings.wallpaperPath) ? 1 : 0),
   });
-  if (settings.wallpaperPath) await storage.deleteFile(settings.wallpaperPath).catch(() => {});
+}
+
+export async function setWallpaper(
+  ctx: Ctx,
+  wallpaper: MiniappWallpaper,
+): Promise<MiniappSettings> {
+  if (wallpaper.kind === 'file') await files.getFile(ctx, WALLPAPER_APP, wallpaper.id);
+  if (wallpaper.kind === 'image') {
+    const settings = await repo.getSettings(ctx.userId);
+    if (legacyVersion(settings.wallpaperPath) !== wallpaper.version)
+      throw notFound('No such wallpaper');
+  }
+  await repo.setSettings(ctx.userId, { wallpaper });
   notifyChange(ctx, 'miniapp');
   return (await getState(ctx)).settings;
 }
 
-/** A picture of one's own: resized, re-encoded and stripped of metadata (location) first. */
-export async function uploadWallpaper(ctx: Ctx, file: Buffer): Promise<MiniappSettings> {
-  const { data, contentType } = await processImage(file);
+/** Deletes a picture (a file id, or `legacy`); the screen goes back to the default if it was on. */
+export async function deleteWallpaper(ctx: Ctx, id: string): Promise<MiniappSettings> {
   const settings = await repo.getSettings(ctx.userId);
-  const version = randomBytes(8).toString('hex');
-  const path = wallpaperPath(ctx.userId, version);
-  await storage.uploadFile(path, data, contentType);
-  await repo.setSettings(ctx.userId, {
-    wallpaper: { kind: 'image', version },
-    wallpaperPath: path,
-  });
-  if (settings.wallpaperPath) await storage.deleteFile(settings.wallpaperPath).catch(() => {});
+  const current = settings.wallpaper;
+  if (id === 'legacy') {
+    if (!settings.wallpaperPath) throw notFound('No such wallpaper');
+    await repo.setSettings(ctx.userId, {
+      wallpaperPath: null,
+      ...(current?.kind === 'image' && { wallpaper: DEFAULT_WALLPAPER }),
+    });
+    await storage.deleteFile(settings.wallpaperPath).catch(() => {});
+  } else {
+    await files.deleteFile(ctx, WALLPAPER_APP, id);
+    if (current?.kind === 'file' && current.id === id)
+      await repo.setSettings(ctx.userId, { wallpaper: DEFAULT_WALLPAPER });
+  }
   notifyChange(ctx, 'miniapp');
   return (await getState(ctx)).settings;
 }
 
+export function openWallpaperFile(ctx: Ctx, id: string, which: 'file' | 'thumb') {
+  return files.openFile(ctx, WALLPAPER_APP, id, which);
+}
+
+/** The first version's single picture. */
 export async function openWallpaper(ctx: Ctx, version: string) {
   const settings = await repo.getSettings(ctx.userId);
-  if (settings.wallpaper?.kind !== 'image' || settings.wallpaper.version !== version)
-    throw notFound('No such wallpaper');
+  if (legacyVersion(settings.wallpaperPath) !== version) throw notFound('No such wallpaper');
   const f = await storage.openFile(wallpaperPath(ctx.userId, version));
   if (!f) throw notFound('No such wallpaper');
   return f;

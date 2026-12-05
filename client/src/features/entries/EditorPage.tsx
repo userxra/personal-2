@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useBackToClose } from '../../lib/backClose';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import type { Entry, EntryKind, NoteMeta, NoteType, Perspective } from '../../../../shared/types';
 import { Button, IconButton } from '../../components/ui/Button';
@@ -532,6 +533,8 @@ function Editor({
 
   const [mode, setMode] = useState<'write' | 'read'>('write');
   const [focusMode, setFocusMode] = useState(false);
+  // Focus mode fills the screen: Back leaves it rather than the editor.
+  useBackToClose(focusMode, () => setFocusMode(false));
   const [historyOpen, setHistoryOpen] = useState(false);
   const [metaOpen, setMetaOpen] = useState(false);
   // Linking words to a file: the selection is remembered while the picker is open.
