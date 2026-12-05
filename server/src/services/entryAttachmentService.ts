@@ -3,17 +3,16 @@ import * as documents from '../data/documentRepo.js';
 import * as entries from '../data/entryRepo.js';
 import * as folders from '../data/folderRepo.js';
 import { AppError, notFound } from '../lib/errors.js';
-import { logger } from '../lib/logger.js';
 import { fold } from '../lib/text.js';
 import { MAX_DOCUMENT_BYTES } from '../middleware/upload.js';
 import { entryMayManageFile } from '../permissions.js';
 import { notifyChange, type Ctx } from './context.js';
 import { removeStoredDocument, toDocument, uploadDocument } from './documentService.js';
-import { cleanFolderName, deleteItems, freeName, toFolder } from './folderService.js';
+import { deleteItems, freeName, toFolder } from './folderService.js';
 
 /**
  * Files uploaded straight into an entry. They are ordinary Documents files, kept in a folder the
- * app reserves for that entry: Entries / Journal (or Writing, Ideas) / <entry title>. The first
+ * app reserves for that entry: Entries / Journal (or Writing, Ideas) / <entry id>. The first
  * upload creates whatever of that path is missing (an existing hand-made "Entries" or "Journal"
  * folder in the right place is adopted rather than duplicated).
  *
@@ -23,8 +22,9 @@ import { cleanFolderName, deleteItems, freeName, toFolder } from './folderServic
  * - it may list, add and delete only files directly in the entry's own folder
  *   (`entryMayManageFile` in permissions.ts);
  * - an entry holds at most MAX_FILES files and MAX_BYTES bytes, one file is at most 25 MB;
- * - reserved folders can't be renamed or moved from Documents (`folderChangeAllowed`); the
- *   entry's folder is renamed here when the entry's title changes.
+ * - reserved folders can't be renamed or moved from Documents (`folderChangeAllowed`). The
+ *   entry's folder is named by the entry's id: stable (a title change never renames it) and
+ *   unique.
  */
 export const MAX_FILES = 200;
 export const MAX_BYTES = 500 * 1024 * 1024;
@@ -46,22 +46,6 @@ async function requireEntry(uid: string, kind: EntryKind, id: string) {
   const entry = await entries.get(uid, kind, id);
   if (!entry) throw notFound('This entry no longer exists');
   return entry;
-}
-
-/** The folder name an entry's attachments get: its title, else something readable. */
-export function folderNameFor(
-  kind: EntryKind,
-  entry: Pick<entries.EntryRecord, 'title' | 'date' | 'excerpt' | 'createdAt'> & {
-    locked?: boolean;
-  },
-): string {
-  const title = entry.title.trim();
-  if (title) return cleanFolderName(title);
-  if (kind === 'journal' && entry.date) return entry.date;
-  // The first words of the text (never for encrypted entries: the server doesn't know it).
-  const words = entry.locked ? '' : entry.excerpt.trim().split(/\s+/).slice(0, 6).join(' ');
-  if (words) return cleanFolderName(words.length > 60 ? `${words.slice(0, 60)}…` : words);
-  return `Untitled ${entry.createdAt.slice(0, 10)}`;
 }
 
 /**
@@ -113,13 +97,7 @@ async function ensureEntryFolder(
 ): Promise<folders.FolderRecord> {
   const root = await ensureReserved(uid, ROOT_KEY, null, 'Entries', true);
   const kindFolder = await ensureReserved(uid, kindKey(kind), root.id, KIND_FOLDER[kind], true);
-  return ensureReserved(
-    uid,
-    entryKey(kind, entry.id),
-    kindFolder.id,
-    folderNameFor(kind, entry),
-    false,
-  );
+  return ensureReserved(uid, entryKey(kind, entry.id), kindFolder.id, entry.id, false);
 }
 
 const oldestFirst = (a: documents.DocumentRecord, b: documents.DocumentRecord) =>
@@ -184,36 +162,6 @@ export async function deleteAttachment(
     throw new AppError(403, 'NOT_ATTACHED', 'This file isn’t one of this entry’s attachments');
   await removeStoredDocument(ctx.userId, fileId);
   notifyChange(ctx, 'document', fileId);
-}
-
-/**
- * Keeps the entry's folder named after its title. A cleared title keeps the last name (the
- * folder still says what it was); a name taken by a sibling gets "(2)".
- */
-export async function followTitle(
-  ctx: Ctx,
-  kind: EntryKind,
-  id: string,
-  title: string,
-): Promise<void> {
-  if (!title.trim()) return;
-  try {
-    const folder = await folders.findReserved(ctx.userId, entryKey(kind, id));
-    if (!folder) return;
-    const wanted = cleanFolderName(title);
-    if (wanted === folder.name) return;
-    const siblings = (await folders.listChildren(ctx.userId, folder.parentId))
-      .filter((f) => f.id !== folder.id)
-      .map((f) => f.name);
-    await folders.update(ctx.userId, folder.id, {
-      name: freeName(wanted, siblings),
-      updatedAt: new Date().toISOString(),
-    });
-    notifyChange(ctx, 'document');
-  } catch (err) {
-    // Saving the entry matters more than its folder's name; the next title change retries.
-    logger.warn({ err }, 'attachments: folder not renamed');
-  }
 }
 
 /**

@@ -48,7 +48,7 @@ interface Pending {
 /**
  * Files uploaded into this entry: pictures as a grid, other files as rows, and a viewer inside
  * the entry for any of them (pictures as large as the screen allows). They are stored in
- * Documents, in the entry's own folder (Entries / Journal / <title>), so they can be found and
+ * Documents, in the entry's own folder (Entries / Journal / <entry id>), so they can be found and
  * managed there too. Not the same thing as "Linked": linking points at a file that lives
  * anywhere; attaching puts the file in the entry.
  */

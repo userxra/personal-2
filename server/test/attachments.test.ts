@@ -24,7 +24,7 @@ async function folderPath(agent: Agent, folderId: string): Promise<string[]> {
 }
 
 describe('entry attachments', () => {
-  it('uploads into Entries / <kind> / <title>, creating the folders once', async () => {
+  it('uploads into Entries / <kind> / <entry id>, creating the folders once', async () => {
     const { agent } = await signedUpAgent();
     const entry = (
       await agent
@@ -41,19 +41,19 @@ describe('entry attachments', () => {
     const list = (await agent.get(`${path}/attachments`).expect(200)).body;
     expect(list.items.map((d: { name: string }) => d.name)).toEqual(['a.txt', 'b.txt']);
     expect(list.folder.reservedFor).toBe(`journal:${entry.id}`);
-    expect(await folderPath(agent, a.folderId)).toEqual(['Entries', 'Journal', 'Trip to Prague']);
+    expect(await folderPath(agent, a.folderId)).toEqual(['Entries', 'Journal', entry.id]);
 
     // A second entry reuses Entries/Journal.
     const other = (
       await agent.post('/api/writing').send({ title: '', body: 'An essay on rain' }).expect(201)
     ).body.entry;
     const b = (await attach(agent, `/api/writing/${other.id}`).expect(201)).body.document;
-    expect(await folderPath(agent, b.folderId)).toEqual(['Entries', 'Writing', 'An essay on rain']);
+    expect(await folderPath(agent, b.folderId)).toEqual(['Entries', 'Writing', other.id]);
     const folders = (await agent.get('/api/documents/folders').expect(200)).body.items;
     expect(folders.filter((f: { name: string }) => f.name === 'Entries')).toHaveLength(1);
   });
 
-  it('names an untitled journal entry by its date and adopts a hand-made Entries folder', async () => {
+  it('adopts a hand-made Entries folder', async () => {
     const { agent } = await signedUpAgent();
     const mine = (await agent.post('/api/documents/folders').send({ name: 'entries' }).expect(201))
       .body.folder;
@@ -63,12 +63,12 @@ describe('entry attachments', () => {
     const doc = (await attach(agent, `/api/journal/${entry.id}`).expect(201)).body.document;
     const folders = (await agent.get('/api/documents/folders').expect(200)).body.items;
     const parent = folders.find((f: { id: string }) => f.id === doc.folderId);
-    expect(parent.name).toBe('2026-11-30');
+    expect(parent.name).toBe(entry.id);
     const kind = folders.find((f: { id: string }) => f.id === parent.parentId);
     expect(kind.parentId).toBe(mine.id);
   });
 
-  it('follows the title and protects the reserved folders in Documents', async () => {
+  it('keeps the folder name when the title changes and protects reserved folders', async () => {
     const { agent } = await signedUpAgent();
     const entry = (await agent.post('/api/writing').send({ title: 'Draft', body: 'x' }).expect(201))
       .body.entry;
@@ -77,7 +77,7 @@ describe('entry attachments', () => {
       .patch(`/api/writing/${entry.id}`)
       .send({ title: 'Final title', rev: entry.rev })
       .expect(200);
-    expect((await folderPath(agent, doc.folderId)).at(-1)).toBe('Final title');
+    expect((await folderPath(agent, doc.folderId)).at(-1)).toBe(entry.id);
 
     const rename = await agent
       .patch(`/api/documents/folders/${doc.folderId}`)
@@ -127,7 +127,7 @@ describe('entry attachments', () => {
     await agent.get(`/api/documents/${kept.id}`).expect(200);
     const folders = (await agent.get('/api/documents/folders').expect(200)).body.items;
     const released = folders.find((f: { id: string }) => f.id === kept.folderId);
-    expect(released).toMatchObject({ name: 'One', reservedFor: null });
+    expect(released).toMatchObject({ name: one.id, reservedFor: null });
 
     await agent.delete(`/api/writing/${two.id}?attachments=delete`).expect(204);
     await agent.get(`/api/documents/${gone.id}`).expect(404);
