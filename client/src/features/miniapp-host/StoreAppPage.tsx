@@ -1,12 +1,22 @@
 import { Link, useParams } from 'react-router-dom';
+import type { MiniappPermission } from '../../../../shared/types';
 import { Button } from '../../components/ui/Button';
 import { Checkbox } from '../../components/ui/Checkbox';
 import { Loading } from '../../components/ui/misc';
 import { useConfirm } from '../../context/ConfirmContext';
 import { useToast } from '../../context/ToastContext';
 import { errorMessage } from '../../lib/apiFetch';
-import { entryOf, grantsOf, isLive, requestedOf, statusOf } from './access';
-import { useDeleteData, useMiniappState, useSetInstall, useSetLayout } from './api';
+import {
+  askKindOf,
+  entryOf,
+  grantsOf,
+  isLive,
+  needsConsent,
+  requestedOf,
+  reviewGrantsOf,
+  statusOf,
+} from './access';
+import { useDeleteData, useMiniappState, useSetConsent, useSetInstall, useSetLayout } from './api';
 import { baseKeys, keysToSave, screenTiles, widgetKey } from './layout';
 import { MiniappFrame } from './Frame';
 import { CATEGORY_LABEL } from './labels';
@@ -26,6 +36,7 @@ export default function StoreAppPage() {
   const setInstall = useSetInstall();
   const setLayout = useSetLayout();
   const deleteData = useDeleteData();
+  const setConsent = useSetConsent();
   const confirm = useConfirm();
   const toast = useToast();
   const back = { to: '/miniapps/store', label: 'Store' };
@@ -57,6 +68,11 @@ export default function StoreAppPage() {
   const system = !!state.data?.catalog[m.id]?.system;
   const status = statusOf(m, state.data);
   const grants = grantsOf(m, state.data);
+  const reviewed = reviewGrantsOf(m, state.data);
+  const consent = install?.consent ?? {};
+  // The owner answers for an app on their screen, above the normal tier (system apps: never).
+  const answerable = (p: MiniappPermission) =>
+    enabled && live && !system && reviewed.has(p) && needsConsent(state.data, p);
   const approved = entryOf(m, state.data);
   // A widget only for an app granted one.
   const Widget = grants.has('app.widget') ? m.Widget : undefined;
@@ -198,7 +214,36 @@ export default function StoreAppPage() {
       {/* Permissions */}
       <section className="mt-10">
         <h2 className="section-label mb-3">What it may do</h2>
-        <PermissionList requested={requestedOf(m)} reasons={m.permissions} granted={grants} />
+        {enabled && live && !system && (
+          <p className="mb-4 text-sm text-ink-muted">
+            A tick: granted in review. A switch: your own answer, beyond the normal tier.
+          </p>
+        )}
+        <PermissionList
+          requested={requestedOf(m)}
+          reasons={m.permissions}
+          granted={reviewed}
+          askOf={system ? undefined : (p) => askKindOf(m, p)}
+          answers={{
+            of: (p) =>
+              answerable(p)
+                ? consent[p] === undefined
+                  ? null
+                  : consent[p] === 'granted'
+                : undefined,
+            onChange: (p, on) =>
+              setConsent.mutate(
+                { id: m.id, consent: { [p]: on } },
+                { onError: (err) => toast({ message: errorMessage(err), tone: 'error' }) },
+              ),
+            busy: setConsent.isPending,
+          }}
+        />
+        {system && (
+          <p className="mt-3 text-xs text-ink-faint">
+            A system app comes with the site and holds what review granted it.
+          </p>
+        )}
       </section>
 
       {/* Widget preview */}

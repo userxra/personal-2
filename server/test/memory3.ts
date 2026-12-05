@@ -464,8 +464,14 @@ export const miniappRepo = {
       updatedAt: '',
       dataUpdatedAt: null,
       hasData: false,
+      consent: {},
     };
     miniapps(uid).set(appId, { ...cur, ...patch, updatedAt: new Date().toISOString() });
+  },
+  async setConsent(uid: string, appId: string, consent: MiniappRecord['consent']) {
+    await miniappRepo.setInstall(uid, appId, {});
+    const cur = miniapps(uid).get(appId)!;
+    miniapps(uid).set(appId, { ...cur, consent: clone(consent) });
   },
   async putData(uid: string, appId: string, json: string, expectedRev: number | null) {
     const cur = miniapps(uid).get(appId);
@@ -481,6 +487,7 @@ export const miniappRepo = {
       rev: rev + 1,
       updatedAt: at,
       dataUpdatedAt: at,
+      consent: cur?.consent ?? {},
     });
     return { status: 'ok' as const, rev: rev + 1, at };
   },

@@ -39,6 +39,7 @@ describe('miniapps', () => {
         mood: expect.anything(),
       },
       canReview: false,
+      tiers: expect.objectContaining({ 'app.storage': 'normal', 'kernel.apps': 'kernel' }),
     });
   });
 
@@ -387,6 +388,14 @@ describe('miniapp review and permissions', () => {
     for (const id of ['stats', 'plain'])
       await agent.put(`/api/miniapps/apps/${id}`).send({ enabled: true }).expect(200);
     const q = { from: '2026-12-01', to: '2026-12-05' };
+
+    // Above the normal tier, the owner answers too, as on a phone.
+    const unasked = await agent.get('/api/miniapps/apps/stats/gateway/apps').expect(403);
+    expect(unasked.body.error.code).toBe('MINIAPP_CONSENT');
+    await agent
+      .put('/api/miniapps/apps/stats/permissions')
+      .send({ consent: { 'system.apps': true, 'system.usage.miniapps': true } })
+      .expect(200);
 
     const usage = await agent
       .get('/api/miniapps/apps/stats/gateway/usage/miniapps')

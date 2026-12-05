@@ -85,6 +85,11 @@ export async function decide(
   if (!grantable(requested, granted))
     throw badRequest('Only permissions the app asks for can be granted');
   if (input.manifest.version.length > 40) throw badRequest('Version too long');
+  const { required = [], askWhenUsed = [] } = input.manifest;
+  if (![...required, ...askWhenUsed].every((p) => requested.includes(p)))
+    throw badRequest('Required and asked-when-used permissions must be ones it asks for');
+  if (required.some((p) => askWhenUsed.includes(p)))
+    throw badRequest('A permission is either required or asked when used, not both');
 
   const at = new Date().toISOString();
   const record = await catalogRepo.decide(appId, (current) => {

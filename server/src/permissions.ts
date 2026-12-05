@@ -5,6 +5,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import type {
   MiniappCatalogEntry,
+  MiniappConsent,
   MiniappPermission,
   MiniappPermissionInfo,
   MiniappPermissionTier,
@@ -174,7 +175,7 @@ export const MINIAPP_TIERS: Record<
   system: {
     rank: 2,
     label: 'System',
-    description: 'Reads what the site records about itself: other apps, time spent, storage.',
+    description: 'Reads what the site records about miniapps: other apps, time spent, storage.',
   },
   kernel: {
     rank: 3,
@@ -220,6 +221,12 @@ const PERMISSIONS: Record<MiniappPermission, Omit<MiniappPermissionInfo, 'id'>> 
     description:
       'Uploads files (pictures, say) into its own folder in Documents (Miniapps / its id) and reads them back. It sees no other files, and has a size limit.',
   },
+  'documents.read': {
+    tier: 'sensitive',
+    label: 'Read your Documents',
+    description:
+      'Lists your own files and folders in Documents and opens them, to read only. It never changes, adds or deletes anything, and never sees miniapps’ or entries’ managed folders, or the vault.',
+  },
   'account.profile': {
     tier: 'sensitive',
     label: 'Read your name',
@@ -238,15 +245,15 @@ const PERMISSIONS: Record<MiniappPermission, Omit<MiniappPermissionInfo, 'id'>> 
   },
   'system.storage': {
     tier: 'system',
-    label: 'Read storage use',
+    label: 'Read miniapps’ storage use',
     description:
-      'How much space your Documents take and where: your own files, entry attachments, and each miniapp’s data and files (sizes and counts, never contents). The vault isn’t included.',
+      'How much space miniapps take: each app’s saved data and files, against their limits (sizes and counts, never contents). Nothing outside miniapps.',
   },
   'kernel.apps': {
     tier: 'kernel',
     label: 'Manage other apps',
     description:
-      'Adds and removes other miniapps from your screen, and deletes their saved data and files.',
+      'Adds and removes other miniapps from your screen, deletes their saved data and files, and changes what you allowed them.',
   },
   'kernel.appData': {
     tier: 'kernel',
@@ -271,6 +278,34 @@ export function miniappMay(
   permission: MiniappPermission,
 ): boolean {
   return entry?.status === 'published' && entry.granted.includes(permission);
+}
+
+/** Each permission's tier, for the client (`MiniappState.tiers`). */
+export const MINIAPP_PERMISSION_TIERS = Object.fromEntries(
+  Object.entries(PERMISSIONS).map(([id, p]) => [id, p.tier]),
+) as Record<MiniappPermission, MiniappPermissionTier>;
+
+/**
+ * Whether a permission needs the owner's own consent on top of the reviewer's grant, as a
+ * phone's "dangerous" permissions do: everything above the normal tier. Normal ones are granted
+ * with the app, like a phone's install-time permissions.
+ */
+export const needsConsent = (permission: MiniappPermission): boolean =>
+  PERMISSIONS[permission]?.tier !== 'normal';
+
+/**
+ * What an app may do for this owner right now: the reviewer granted it (`miniappMay`) and, for a
+ * permission that needs consent, the owner allowed it. System apps (Settings, Storage) come with
+ * the site and hold what was granted without being asked, as a phone's own apps do.
+ */
+export function miniappAllowed(
+  entry: Pick<MiniappCatalogEntry, 'status' | 'granted' | 'system'> | null | undefined,
+  consent: MiniappConsent | null | undefined,
+  permission: MiniappPermission,
+): boolean {
+  if (!miniappMay(entry, permission)) return false;
+  if (!needsConsent(permission) || entry?.system) return true;
+  return consent?.[permission] === 'granted';
 }
 
 /**

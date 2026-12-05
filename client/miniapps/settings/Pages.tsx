@@ -76,17 +76,12 @@ export function AppsPage({ nav, list }: { nav: Nav; list: AppList }) {
   );
 }
 
-/** Storage at a glance; the Storage app has the whole picture. */
+/** What miniapps keep, at a glance; the Storage app has each app against its limits. */
 export function StoragePage({ nav, list, storage }: { nav: Nav; list: AppList; storage: Storage }) {
   const go = useOpenPlace();
   const s = storage.data;
   const storageApp = list.data?.find((a) => a.id === 'storage' && a.installed);
   const names = new Map((list.data ?? []).map((a) => [a.id, a]));
-  const AREA_LABEL = {
-    documents: 'Your files',
-    entries: 'Entry attachments',
-    miniapps: 'Miniapps',
-  };
   return (
     <div className="pb-6">
       <PageHead title="Storage" nav={nav} />
@@ -102,19 +97,17 @@ export function StoragePage({ nav, list, storage }: { nav: Nav; list: AppList; s
         <div className="space-y-7">
           <div>
             <p className="font-serif text-4xl tabular-nums text-ink">
-              {formatBytes(s.total.bytes)}
+              {formatBytes(s.total.dataBytes + s.total.fileBytes)}
             </p>
-            <p className="mt-1 text-sm text-ink-muted">used in Documents</p>
+            <p className="mt-1 text-sm text-ink-muted">kept by miniapps</p>
           </div>
           <Group>
-            {s.areas.map((a) => (
-              <Row
-                key={a.id}
-                label={AREA_LABEL[a.id]}
-                detail={`${a.files} ${a.files === 1 ? 'file' : 'files'}`}
-                value={formatBytes(a.bytes)}
-              />
-            ))}
+            <Row
+              label="Files"
+              detail={`${s.total.files} ${s.total.files === 1 ? 'file' : 'files'}, all apps together`}
+              value={`${formatBytes(s.total.fileBytes)} of ${formatBytes(s.limits.allBytes)}`}
+            />
+            <Row label="Saved data" value={formatBytes(s.total.dataBytes)} />
           </Group>
           <Group title="Largest apps">
             {s.apps
@@ -141,7 +134,7 @@ export function StoragePage({ nav, list, storage }: { nav: Nav; list: AppList; s
               <Row
                 icon={<Tile glyph={HardDrive} color="#2a8aa1" />}
                 label="Open Storage"
-                detail="Everything, with limits"
+                detail="Every app against its limits"
                 onClick={() => go('app:storage')}
               />
             </Group>
@@ -172,7 +165,12 @@ export function PermissionsPage({ nav, list }: { nav: Nav; list: AppList }) {
                 note={<span className={TIER_TONE[tier]}>{info.tiers[tier].description}</span>}
               >
                 {perms.map((p) => {
-                  const holders = apps.filter((a) => a.granted.includes(p.id));
+                  // Holding it: granted in review and, above normal, allowed by you.
+                  const holders = apps.filter(
+                    (a) =>
+                      a.granted.includes(p.id) &&
+                      (p.tier === 'normal' || a.system || a.consent[p.id] === 'granted'),
+                  );
                   return (
                     <li key={p.id} className="px-3 py-2.5">
                       <p className="text-sm text-ink">{p.label}</p>
@@ -199,8 +197,9 @@ export function PermissionsPage({ nav, list }: { nav: Nav; list: AppList }) {
             );
           })}
           <p className="text-xs text-ink-faint">
-            Permissions are granted when an app is reviewed, and only what the reviewer granted
-            works.
+            An app holds a permission when review granted it and, beyond the normal tier, you
+            allowed it (when you first opened it, or when it first needed it). Change your answers
+            on each app’s page.
           </p>
         </div>
       )}

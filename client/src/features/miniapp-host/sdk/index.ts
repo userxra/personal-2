@@ -10,7 +10,7 @@ export type {
   MiniappIconSpec,
   MiniappPermission,
 } from './types';
-export { useMiniapp, useOpenPlace, usePermission } from './context';
+export { useAskPermission, useMiniapp, useOpenPlace, usePermission } from './context';
 export type { MiniappPlaceLink, MiniappSummary } from './context';
 export { useAppData } from './data';
 export type { AppData } from './data';
@@ -21,14 +21,18 @@ export {
   useAccountProfile,
   useAppFiles,
   useAppManager,
+  useDocuments,
   useKernel,
   useMiniappList,
   useMiniappUsage,
   usePermissionInfo,
   useStorageInfo,
 } from './gateway';
-export type { AppFile, AppFiles, MiniappListItem, Reach } from './gateway';
+export type { AppDocuments, AppFile, AppFiles, MiniappListItem, Reach } from './gateway';
 export type {
+  DocumentFile,
+  MiniappConsent,
+  MiniappDocuments,
   MiniappFileLimits,
   MiniappPermissionInfo,
   MiniappPermissionTier,

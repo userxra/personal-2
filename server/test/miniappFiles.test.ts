@@ -10,8 +10,18 @@ const put = (agent: Agent, appId: string, name = 'a.txt', text = 'hello') =>
     .post(`/api/miniapps/apps/${appId}/gateway/files`)
     .attach('file', Buffer.from(text), { filename: name, contentType: 'text/plain' });
 
-const install = (agent: Agent, id: string) =>
-  agent.put(`/api/miniapps/apps/${id}`).send({ enabled: true }).expect(200);
+/** Gets an app and, as its first-launch sheet would, allows what it was granted. */
+async function install(agent: Agent, id: string) {
+  const { state } = (
+    await agent.put(`/api/miniapps/apps/${id}`).send({ enabled: true }).expect(200)
+  ).body;
+  const asked = (state.catalog[id].granted as string[]).filter((p) => state.tiers[p] !== 'normal');
+  if (asked.length && !state.catalog[id].system)
+    await agent
+      .put(`/api/miniapps/apps/${id}/permissions`)
+      .send({ consent: Object.fromEntries(asked.map((p) => [p, true])) })
+      .expect(200);
+}
 
 const saved = { ...LIMITS };
 afterEach(() => Object.assign(LIMITS, saved));
@@ -101,7 +111,7 @@ describe('miniapp files (app.files)', () => {
 });
 
 describe('storage info (system.storage)', () => {
-  it('reports sizes by area and by app, never contents', async () => {
+  it('reports only what miniapps keep, by app, never contents or anything outside', async () => {
     publishForTest('disk', ['system.storage']);
     publishForTest('album', ['app.files', 'app.storage']);
     const { agent } = await signedUpAgent();
@@ -126,15 +136,16 @@ describe('storage info (system.storage)', () => {
       .expect(201);
 
     const info = (await agent.get('/api/miniapps/apps/disk/gateway/storage').expect(200)).body;
-    expect(info.total).toEqual({ bytes: 18, files: 3 });
-    expect(info.areas).toEqual([
-      { id: 'documents', bytes: 3, files: 1 },
-      { id: 'entries', bytes: 5, files: 1 },
-      { id: 'miniapps', bytes: 10, files: 1 },
-    ]);
-    expect(info.entries).toContainEqual({ kind: 'note', bytes: 5, files: 1, entries: 1 });
+    // Documents' own file and the entry attachment stay out of it.
+    expect(info.total).toEqual({ dataBytes: 7, fileBytes: 10, files: 1 });
+    expect(Object.keys(info).sort()).toEqual(['apps', 'limits', 'total']);
     expect(info.apps).toContainEqual({ id: 'album', dataBytes: 7, fileBytes: 10, files: 1 });
-    expect(info.limits).toMatchObject({ wallpapers: 15, allBytes: LIMITS.allBytes });
+    expect(info.limits).toMatchObject({
+      wallpapers: 15,
+      allBytes: LIMITS.allBytes,
+      dataBytes: 300_000,
+    });
+    expect(JSON.stringify(info)).not.toContain('m.txt');
     expect(JSON.stringify(info)).not.toContain('a.txt');
   });
 });
@@ -191,6 +202,10 @@ describe('system apps and kernel.apps', () => {
       .send({ enabled: true })
       .expect(200);
     expect(on.body.state.apps.album).toMatchObject({ enabled: true });
+    await agent
+      .put('/api/miniapps/apps/album/permissions')
+      .send({ consent: { 'app.files': true } })
+      .expect(200);
     const file = (await put(agent, 'album').expect(201)).body.file;
     await agent
       .put('/api/miniapps/apps/album/data')

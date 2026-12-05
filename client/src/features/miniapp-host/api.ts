@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   DocumentFile,
+  MiniappPermission,
   MiniappSettings,
   MiniappState,
   MiniappWallpapers,
@@ -135,5 +136,30 @@ export function useSetLayout() {
       if (ctx?.before) qc.setQueryData(STATE_KEY, ctx.before);
     },
     onSuccess: ({ state }) => qc.setQueryData(STATE_KEY, state),
+  });
+}
+
+/**
+ * The owner's answers about an app's permissions (true: allow). The new state is applied at
+ * once, so the app's toolkit sees the change.
+ */
+export function useSetConsent() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      id,
+      consent,
+    }: {
+      id: string;
+      consent: Partial<Record<MiniappPermission, boolean>>;
+    }) =>
+      apiFetch<{ state: MiniappState }>(`/miniapps/apps/${id}/permissions`, {
+        method: 'PUT',
+        body: { consent },
+      }),
+    onSuccess: ({ state }, { id }) => {
+      qc.setQueryData(STATE_KEY, state);
+      void qc.invalidateQueries({ queryKey: ['miniapps', 'gateway', id] });
+    },
   });
 }

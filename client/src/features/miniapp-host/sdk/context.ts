@@ -13,6 +13,10 @@ export interface MiniappSummary {
   system: boolean;
   /** What it asks for, with its reasons. */
   permissions: Partial<Record<MiniappPermission, string>>;
+  /** Asked for at first launch, and it can't work without them. */
+  required: MiniappPermission[];
+  /** Asked for only when a feature first uses them. */
+  askWhenUsed: MiniappPermission[];
   dataUse?: string;
 }
 
@@ -42,6 +46,11 @@ export interface MiniappRuntime {
    * for the first screen; it never carries anything private.
    */
   opened: string | null;
+  /**
+   * Asks the owner for a permission review granted, if they haven't allowed it (see
+   * `useAskPermission`). Resolves true once allowed.
+   */
+  ask: (permission: MiniappPermission) => Promise<boolean>;
 }
 
 export const MiniappContext = createContext<MiniappRuntime | null>(null);
@@ -64,6 +73,16 @@ export function useOpenPlace(): (to: MiniappPlaceLink) => void {
 /** Whether this app holds a permission (so it can leave out what it may not do). */
 export function usePermission(permission: MiniappPermission): boolean {
   return useMiniapp().grants.has(permission);
+}
+
+/**
+ * Asks the owner for a permission when a feature first needs it, as a phone does: a prompt with
+ * what it allows and the app's reason. Resolves true if it is allowed (at once when it already
+ * was), false if not, or if review didn't grant it. Call it from something the owner did (a tap),
+ * never on opening. Normal permissions need no asking.
+ */
+export function useAskPermission(): (permission: MiniappPermission) => Promise<boolean> {
+  return useMiniapp().ask;
 }
 
 const warned = new Set<string>();

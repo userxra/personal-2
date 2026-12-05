@@ -1,10 +1,11 @@
-import { Component, Suspense, useMemo } from 'react';
+import { Component, Suspense, useCallback, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Loading } from '../../components/ui/misc';
 import type { MiniappPermission } from '../../../../shared/types';
-import { grantsOf } from './access';
-import { useMiniappState } from './api';
+import { grantsOf, launchAsk, needsConsent, reviewGrantsOf } from './access';
+import { useMiniappState, useSetConsent } from './api';
+import { AskPrompt } from './Consent';
 import { miniappById } from './registry';
 import { MiniappContext, type MiniappPlaceLink, type MiniappSummary } from './sdk/context';
 import type { MiniappDefinition } from './sdk/types';
@@ -21,6 +22,8 @@ const lookup = (id: string): MiniappSummary | null => {
         author: d.author,
         system: !!d.system,
         permissions: d.permissions,
+        required: d.required ?? [],
+        askWhenUsed: d.askWhenUsed ?? [],
         dataUse: d.dataUse,
       }
     : null;
@@ -70,8 +73,43 @@ export function MiniappRuntime({
   const raw = place === 'app' && !trial ? params.get('open') : null;
   const opened = raw && /^[a-z]{1,20}:[a-z0-9-]{1,40}$/.test(raw) ? raw : null;
   const state = useMiniappState();
+  const setConsent = useSetConsent();
   const granted = trial?.grants ?? grantsOf(definition, state.data);
   const grantKey = [...granted].sort().join();
+
+  // A prompt for a permission a feature needs now (`useAskPermission`): one at a time.
+  const [asking, setAsking] = useState<MiniappPermission | null>(null);
+  const pending = useRef<((allowed: boolean) => void) | null>(null);
+  const live = useRef({ granted, data: state.data });
+  live.current = { granted, data: state.data };
+  const ask = useCallback(
+    (p: MiniappPermission): Promise<boolean> => {
+      const { granted: now, data } = live.current;
+      if (now.has(p)) return Promise.resolve(true);
+      if (trial || !reviewGrantsOf(definition, data).has(p) || !needsConsent(data, p))
+        return Promise.resolve(false);
+      if (!data?.apps[definition.id]?.enabled || data.catalog[definition.id]?.system)
+        return Promise.resolve(false);
+      pending.current?.(false);
+      return new Promise((resolve) => {
+        pending.current = resolve;
+        setAsking(p);
+      });
+    },
+    [definition, trial],
+  );
+  const settle = (allowed: boolean) => {
+    pending.current?.(allowed);
+    pending.current = null;
+    setAsking(null);
+  };
+  const answer = (allowed: boolean) => {
+    if (!asking) return;
+    setConsent
+      .mutateAsync({ id: definition.id, consent: { [asking]: allowed } })
+      .then(() => settle(allowed))
+      .catch(() => settle(false));
+  };
   const value = useMemo(
     () => ({
       definition,
@@ -85,16 +123,39 @@ export function MiniappRuntime({
         if (!trial && path) navigate(path);
       },
       opened,
+      ask,
     }),
     // The set is rebuilt on every render; its contents decide.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [definition, place, navigate, grantKey, !!trial, opened],
+    [definition, place, navigate, grantKey, !!trial, opened, ask],
   );
+
+  // A widget of an app whose first-launch questions aren't answered yet waits for them.
+  if (place === 'widget' && !trial && launchAsk(definition, state.data))
+    return (
+      <button
+        type="button"
+        onClick={() => navigate(`/miniapps/${definition.id}`)}
+        className="w-full py-2 text-left text-sm text-ink-muted hover:text-ink"
+      >
+        Open {definition.name} to finish setting it up.
+      </button>
+    );
+
   return (
     <MiniappContext.Provider value={value}>
       <Boundary name={definition.name}>
         <Suspense fallback={<Loading className="py-4" />}>{children}</Suspense>
       </Boundary>
+      {asking && (
+        <AskPrompt
+          def={definition}
+          permission={asking}
+          onAnswer={answer}
+          onDismiss={() => settle(false)}
+          busy={setConsent.isPending}
+        />
+      )}
     </MiniappContext.Provider>
   );
 }

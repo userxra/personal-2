@@ -75,7 +75,8 @@ by `documentService` and `folderService`:
   Uploads add to it; every delete (`removeStoredDocument`) and release forgets it, so it can be
   high for a moment, never low. Two uploads at once each hold their room (`reserveUpload`).
 - Counting costs one small read per file (`documentRepo.listSizes`, `select()`), shared by
-  `folderSizes`, `documentStorage` and the gateway's `storageInfo`. No composite index.
+  `folderSizes` and `documentStorage`. The gateway's `storageInfo` counts only the miniapps'
+  folders (`miniappFileService.usageByApp`). No composite index.
 - To change an allowance, change `STORAGE_QUOTAS` (and this table); the tests set it lower
   themselves (`server/test/storage.test.ts`).
 
@@ -89,5 +90,8 @@ by `documentService` and `folderService`:
   own limits. Managed folders never appear in its folder list.
 - The client checks the room before sending an upload (`DocumentsView.startUpload`), but the
   server's check is the one that counts.
-- Miniapps: the Storage app (`system.storage`) and Settings show the same numbers through the
-  gateway (`storageInfo`).
+- Miniapps: the Storage app (`system.storage`) and Settings show what miniapps keep, and only
+  that (each app's data and files against its limits, all apps' files against theirs, the
+  wallpaper's pictures), through the gateway (`storageInfo`). Documents' own storage stays in
+  Documents: miniapps never see it. With `documents.read` (asked when used), an app may list and
+  open the owner's own files, read only.

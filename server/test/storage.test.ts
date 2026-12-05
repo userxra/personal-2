@@ -49,6 +49,10 @@ describe('storage allowances', () => {
     const { agent } = await signedUpAgent();
     await agent.put('/api/miniapps/apps/album').send({ enabled: true }).expect(200);
     await agent
+      .put('/api/miniapps/apps/album/permissions')
+      .send({ consent: { 'app.files': true } })
+      .expect(200);
+    await agent
       .post('/api/miniapps/apps/album/gateway/files')
       .attach('file', Buffer.alloc(90, 97), { filename: 'm.txt', contentType: 'text/plain' })
       .expect(201);

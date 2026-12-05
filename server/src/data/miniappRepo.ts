@@ -1,5 +1,5 @@
 import { db } from '../config/firebase.js';
-import type { MiniappSettings } from '../../../shared/types.js';
+import type { MiniappConsent, MiniappSettings } from '../../../shared/types.js';
 
 /**
  * Miniapps (client/miniapps/): the server knows nothing about any particular app. Each app gets
@@ -15,6 +15,8 @@ export interface MiniappRecord {
   rev: number;
   updatedAt: string;
   dataUpdatedAt: string | null;
+  /** The owner's answers about its permissions (see MiniappInstall.consent). */
+  consent: MiniappConsent;
 }
 
 export type StoredSettings = MiniappSettings & { wallpaperPath: string | null };
@@ -31,6 +33,7 @@ const toRecord = (id: string, d: FirebaseFirestore.DocumentData): MiniappRecord 
   rev: d.rev ?? 0,
   updatedAt: d.updatedAt,
   dataUpdatedAt: d.dataUpdatedAt ?? null,
+  consent: d.consent ?? {},
 });
 
 export async function getSettings(uid: string): Promise<Partial<StoredSettings>> {
@@ -46,7 +49,7 @@ export async function listApps(
   uid: string,
 ): Promise<(Omit<MiniappRecord, 'json'> & { hasData: boolean })[]> {
   const snap = await col(uid)
-    .select('enabled', 'onHome', 'rev', 'updatedAt', 'dataUpdatedAt', 'hasData')
+    .select('enabled', 'onHome', 'rev', 'updatedAt', 'dataUpdatedAt', 'hasData', 'consent')
     .get();
   return snap.docs.map((d) => ({
     ...toRecord(d.id, d.data()),
@@ -67,6 +70,20 @@ export async function setInstall(
   await col(uid)
     .doc(appId)
     .set({ ...patch, updatedAt: new Date().toISOString() }, { merge: true });
+}
+
+/** Replaces the owner's permission answers for an app (the whole map; `{}` forgets them). */
+export async function setConsent(
+  uid: string,
+  appId: string,
+  consent: MiniappConsent,
+): Promise<void> {
+  await col(uid)
+    .doc(appId)
+    .set(
+      { consent, updatedAt: new Date().toISOString() },
+      { mergeFields: ['consent', 'updatedAt'] },
+    );
 }
 
 export type PutResult =

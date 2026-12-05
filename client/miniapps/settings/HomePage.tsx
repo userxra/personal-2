@@ -43,7 +43,11 @@ export function HomePage({ nav, list, storage }: { nav: Nav; list: AppList; stor
         <Row
           icon={<Tile glyph={HardDrive} color="#2a8aa1" />}
           label="Storage"
-          value={storage.data ? formatBytes(storage.data.total.bytes) : undefined}
+          value={
+            storage.data
+              ? formatBytes(storage.data.total.dataBytes + storage.data.total.fileBytes)
+              : undefined
+          }
           onClick={() => nav.open({ kind: 'storage' })}
         />
         <Row

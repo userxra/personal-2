@@ -1,8 +1,11 @@
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Page } from '../../components/shell/PageHeader';
 import { Loading } from '../../components/ui/misc';
-import { may, statusOf } from './access';
-import { useMiniappState } from './api';
+import { useToast } from '../../context/ToastContext';
+import { errorMessage } from '../../lib/apiFetch';
+import { launchAsk, may, statusOf } from './access';
+import { useMiniappState, useSetConsent } from './api';
+import { LaunchSheet } from './Consent';
 import { MiniappFrame } from './Frame';
 import { MiniappIcon } from './MiniappIcon';
 import { miniappById } from './registry';
@@ -13,6 +16,9 @@ export default function MiniappScreen() {
   const { appId = '' } = useParams();
   const def = miniappById(appId);
   const state = useMiniappState();
+  const setConsent = useSetConsent();
+  const navigate = useNavigate();
+  const toast = useToast();
 
   if (!def)
     return (
@@ -58,6 +64,28 @@ export default function MiniappScreen() {
           </Link>
           .
         </p>
+      </MiniappFrame>
+    );
+
+  // First opening (or a permission it can't work without was turned off): ask before it runs.
+  const ask = launchAsk(def, state.data);
+  if (ask)
+    return (
+      <MiniappFrame title={def.name} icon={icon}>
+        <div className="h-64" />
+        <LaunchSheet
+          def={def}
+          required={ask.required}
+          also={ask.also}
+          busy={setConsent.isPending}
+          onLeave={() => navigate('/miniapps')}
+          onAnswer={(consent) =>
+            setConsent.mutate(
+              { id: def.id, consent },
+              { onError: (err) => toast({ message: errorMessage(err), tone: 'error' }) },
+            )
+          }
+        />
       </MiniappFrame>
     );
 

@@ -17,7 +17,7 @@ import { useToast } from '../../../context/ToastContext';
 import { apiFetch, errorMessage } from '../../../lib/apiFetch';
 import { formatExact } from '../../../lib/dates';
 import { cn } from '../../../lib/cn';
-import { requestedOf, reviewStateOf } from '../access';
+import { askKindOf, requestedOf, reviewStateOf } from '../access';
 import { useMiniappState } from '../api';
 import { MiniappFrame } from '../Frame';
 import { CATEGORY_LABEL, REVIEW_STATE_LABEL } from '../labels';
@@ -147,6 +147,8 @@ function Review({
     reasons: m.permissions,
     fingerprint: inspection?.fingerprint ?? null,
     ...(m.system && { system: true }),
+    ...(m.required?.length && { required: m.required }),
+    ...(m.askWhenUsed?.length && { askWhenUsed: m.askWhenUsed }),
   };
   const sameCode =
     review?.manifest.fingerprint && inspection?.fingerprint
@@ -285,6 +287,8 @@ function Review({
         <p className="mb-4 text-sm text-ink-muted">
           Tick what it may do. Only ticked permissions work, for everyone, and the server checks
           each one again.
+          {!m.system &&
+            ' Above the normal tier, each owner is asked too: at first launch, or when a feature first uses it (the tag on each row).'}
         </p>
         <PermissionList
           requested={requested}
@@ -292,6 +296,7 @@ function Review({
           granted={grants}
           onToggle={toggle}
           isNew={isNew}
+          askOf={m.system ? undefined : (p) => askKindOf(m, p)}
         />
         {highest === 'kernel' && (
           <p className="mt-4 flex gap-2 rounded-md border border-bad/40 bg-bad/10 px-3 py-2 text-sm text-ink">

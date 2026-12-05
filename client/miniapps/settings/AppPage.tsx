@@ -123,6 +123,18 @@ export function AppPage({
   const notGranted = asked.filter((p) => !app.granted.includes(p));
   const keptBytes = kept ? kept.dataBytes + kept.fileBytes : null;
 
+  const setAnswer = async (p: MiniappPermission, on: boolean) => {
+    if (!on && app.about?.required.includes(p)) {
+      const ok = await confirm({
+        title: `Turn off “${labelOf(p)?.label ?? p}”?`,
+        message: `${app.name} can’t work without it, and will ask for it again when you open it.`,
+        confirmLabel: 'Turn off',
+      });
+      if (!ok) return;
+    }
+    await run(() => manager.setPermission(app.id, p, on), on ? 'Allowed' : 'Not allowed any more');
+  };
+
   const setOnScreen = async (on: boolean) => {
     if (!on) {
       const ok = await confirm({
@@ -217,20 +229,46 @@ export function AppPage({
           </Group>
         )}
 
-        <Group title="Permissions" note="Granted when the app was reviewed. Only these work.">
+        <Group
+          title="Permissions"
+          note={
+            app.system
+              ? 'A system app holds what review granted it.'
+              : 'Granted in review. Beyond the normal tier, each one also needs your yes.'
+          }
+        >
           {app.granted.length ? (
-            app.granted.map((p) => (
-              <Row
-                key={p}
-                label={labelOf(p)?.label ?? p}
-                detail={app.about?.permissions[p] ?? labelOf(p)?.description}
-                value={
-                  <span className="text-2xs uppercase tracking-wide text-ink-faint">
-                    {labelOf(p) ? info?.tiers[labelOf(p)!.tier].label : ''}
-                  </span>
-                }
-              />
-            ))
+            app.granted.map((p) => {
+              const tier = labelOf(p)?.tier;
+              const answerable = !!tier && tier !== 'normal' && !app.system && app.installed;
+              const answer = app.consent[p];
+              return (
+                <Row
+                  key={p}
+                  label={labelOf(p)?.label ?? p}
+                  detail={
+                    <>
+                      {app.about?.permissions[p] ?? labelOf(p)?.description}
+                      <span className="mt-1 block text-2xs uppercase tracking-wide text-ink-faint">
+                        {tier ? info?.tiers[tier].label : ''}
+                        {tier && ` · ${askLabel(app, p, tier)}`}
+                      </span>
+                    </>
+                  }
+                  value={
+                    answerable ? (
+                      <Toggle
+                        on={answer === 'granted'}
+                        label={`Allow ${labelOf(p)?.label ?? p}`}
+                        note={answer === undefined ? 'Not asked' : undefined}
+                        disabled={!canManage || busy}
+                        onChange={(on) => void setAnswer(p, on)}
+                      />
+                    ) : undefined
+                  }
+                />
+              );
+            })
           ) : (
             <Row label="None" detail="It runs with nothing beyond its own screen." />
           )}
@@ -245,6 +283,55 @@ export function AppPage({
         )}
       </div>
     </div>
+  );
+}
+
+/** When the owner is asked for a permission, in a few words. */
+function askLabel(app: MiniappListItem, p: MiniappPermission, tier: string) {
+  if (tier === 'normal' || app.system) return 'Comes with the app';
+  if (app.about?.required.includes(p)) return 'Needed to work';
+  if (app.about?.askWhenUsed.includes(p)) return 'Asked when used';
+  return 'Asked at first launch';
+}
+
+/** The owner's yes or no to a permission. */
+function Toggle({
+  on,
+  label,
+  note,
+  disabled,
+  onChange,
+}: {
+  on: boolean;
+  label: string;
+  note?: string;
+  disabled?: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    <span className="flex flex-col items-end gap-1">
+      <button
+        type="button"
+        role="switch"
+        aria-checked={on}
+        aria-label={label}
+        disabled={disabled}
+        onClick={() => onChange(!on)}
+        className={cn(
+          'relative inline-flex h-6 w-10 shrink-0 items-center rounded-full border transition-colors disabled:opacity-50',
+          on ? 'border-accent-strong bg-accent-strong' : 'border-line-strong bg-surface-2',
+        )}
+      >
+        <span
+          aria-hidden
+          className={cn(
+            'absolute h-[1.125rem] w-[1.125rem] rounded-full transition-transform',
+            on ? 'translate-x-[1.125rem] bg-accent-ink' : 'translate-x-[0.1875rem] bg-ink-faint',
+          )}
+        />
+      </button>
+      {note && <span className="text-2xs text-ink-faint">{note}</span>}
+    </span>
   );
 }
 
@@ -297,6 +384,7 @@ export function AppDataPage({
   const kernel = useKernel();
   const app = list.data?.find((a) => a.id === id);
   const kept = storage.data?.apps.find((a) => a.id === id);
+  const limits = storage.data?.limits;
   const clearing = useClear(app);
   const [shown, setShown] = useState<
     | { state: 'loading' }
@@ -328,9 +416,16 @@ export function AppDataPage({
               : undefined
           }
         >
-          <Row label="Saved data" value={kept ? formatBytes(kept.dataBytes) : '—'} />
+          <Row
+            label="Saved data"
+            detail={limits ? `Up to ${formatBytes(limits.dataBytes)}` : undefined}
+            value={kept ? formatBytes(kept.dataBytes) : '—'}
+          />
           <Row
             label="Files"
+            detail={
+              limits ? `Up to ${formatBytes(limits.bytes)}, ${limits.files} files` : undefined
+            }
             value={
               kept ? (
                 <>

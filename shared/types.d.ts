@@ -1165,17 +1165,33 @@ export interface MiniappFiles {
   limits: MiniappFileLimits;
 }
 
-/** What is stored where (Settings and Storage apps, `system.storage`). The vault isn't counted. */
+/**
+ * `documents.read`: one folder of the owner's own Documents, read only. Managed folders (entries,
+ * miniapps) and everything inside them are never listed.
+ */
+export interface MiniappDocuments {
+  /** The folder listed (null: the top level). */
+  folder: { id: string; name: string } | null;
+  /** From the top level down to `folder`'s parent. */
+  path: { id: string; name: string }[];
+  /** Folders directly inside, by name. */
+  folders: { id: string; name: string }[];
+  /** Files directly inside, newest first. */
+  files: DocumentFile[];
+}
+
+/**
+ * What miniapps keep (Settings and Storage apps, `system.storage`): each app's saved data and
+ * files, against their limits. Nothing outside the miniapps area (Documents' own files and entry
+ * attachments are shown by Documents itself).
+ */
 export interface StorageInfo {
-  /** Everything in Documents. */
-  total: { bytes: number; files: number };
-  /** Documents split by who manages the files. */
-  areas: { id: 'documents' | 'entries' | 'miniapps'; bytes: number; files: number }[];
-  /** Entry attachments by kind. */
-  entries: { kind: EntryKind; bytes: number; files: number; entries: number }[];
-  /** Per miniapp: its saved data (bytes of JSON) and its files. `wallpaper` is the screen's own. */
+  /** All miniapps together. `fileBytes` counts against `limits.allBytes`. */
+  total: { dataBytes: number; fileBytes: number; files: number };
+  /** Per miniapp, largest first. `wallpaper` is the screen's own pictures. */
   apps: { id: string; dataBytes: number; fileBytes: number; files: number }[];
-  limits: MiniappFileLimits & { wallpapers: number };
+  /** File limits, wallpaper pictures, and one app's saved data (bytes of JSON). */
+  limits: MiniappFileLimits & { wallpapers: number; dataBytes: number };
 }
 
 export interface MiniappSettings {
@@ -1205,7 +1221,15 @@ export interface MiniappInstall {
   /** It has saved data (kept while disabled, until deleted in the Store). */
   hasData: boolean;
   updatedAt: string;
+  /**
+   * What the owner decided about the app's permissions beyond the normal tier, as a phone asks
+   * (normal ones need no answer). Cleared when the app is taken off the screen.
+   */
+  consent: MiniappConsent;
 }
+
+/** The owner's answer per permission; a permission with no answer hasn't been asked yet. */
+export type MiniappConsent = Partial<Record<MiniappPermission, 'granted' | 'denied'>>;
 
 export interface MiniappState {
   settings: MiniappSettings;
@@ -1214,6 +1238,8 @@ export interface MiniappState {
   catalog: Record<string, MiniappCatalogEntry>;
   /** The signed-in account may review apps (admin roles; decided in permissions.ts). */
   canReview: boolean;
+  /** Each permission's tier (only `normal` ones work without the owner's consent). */
+  tiers: Record<MiniappPermission, MiniappPermissionTier>;
 }
 
 // ---------------------------------------------------------------- Miniapp permissions
@@ -1238,7 +1264,8 @@ export type MiniappPermission =
   | 'system.usage.miniapps'
   | 'system.storage'
   | 'kernel.appData'
-  | 'kernel.apps';
+  | 'kernel.apps'
+  | 'documents.read';
 
 export type MiniappPermissionTier = 'normal' | 'sensitive' | 'system' | 'kernel';
 
@@ -1291,6 +1318,10 @@ export interface MiniappManifestSnapshot {
   fingerprint: string | null;
   /** It says it is a system app (pre-installed, can't be removed). */
   system?: boolean;
+  /** Permissions it can't work without (asked at first launch; no means not opening it). */
+  required?: MiniappPermission[];
+  /** Permissions asked only when the feature using them is first used, never at launch. */
+  askWhenUsed?: MiniappPermission[];
 }
 
 export interface MiniappReviewEvent {

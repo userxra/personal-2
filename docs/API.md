@@ -100,6 +100,7 @@ All in `miniapps.routes.ts`. The full model (permissions, gateway, review, syste
 | -------------------------------------------------------------------------- | ------------------------------------- | ----------------------------------------------- |
 | `GET /api/miniapps`                                                        | own                                   | State: installs, settings, catalog, `canReview` |
 | `PUT /api/miniapps/apps/:appId`                                            | own (`onHome` needs `app.widget`)     | On the screen or not, on Home or not            |
+| `PUT /api/miniapps/apps/:appId/permissions`                                | own, app on the screen                | The owner's answers `{ consent: { p: bool } }`  |
 | `PUT /api/miniapps/order`, `PUT /api/miniapps/layout`                      | own                                   | Arrangement of the miniapps screen              |
 | `GET/PUT /api/miniapps/apps/:appId/data`                                   | app granted `app.storage`             | The app's one JSON value (`rev` checked)        |
 | `DELETE /api/miniapps/apps/:appId/data`                                    | own                                   | The owner's "Delete data" (data and files)      |
@@ -111,7 +112,8 @@ All in `miniapps.routes.ts`. The full model (permissions, gateway, review, syste
 | `/api/miniapps/apps/:appId/gateway/*`                                      | the calling app's grants, see below   | Everything beyond an app's own data             |
 
 Gateway routes (`miniappGatewayService`), each behind one permission; the app must be published,
-granted it and on the owner's screen (system apps always are). `?preview=1`: a reviewer's trial
+granted it, on the owner's screen (system apps always are) and, above the normal tier, allowed by
+the owner (403 `MINIAPP_CONSENT` otherwise; MINIAPPS.md, "The owner's consent"). `?preview=1`: a reviewer's trial
 run, reads only.
 
 | Gateway route                                                                      | Permission              |
@@ -119,10 +121,11 @@ run, reads only.
 | `GET profile`                                                                      | `account.profile`       |
 | `GET apps`                                                                         | `system.apps`           |
 | `GET usage/miniapps?from&to`                                                       | `system.usage.miniapps` |
-| `GET storage`                                                                      | `system.storage`        |
+| `GET storage` (what miniapps keep, nothing else)                                   | `system.storage`        |
+| `GET documents?folder=`, `GET documents/:fileId/file\|thumb` (own files, read only) | `documents.read`        |
 | `GET files`, `POST files`, `GET files/:fileId/file\|thumb`, `DELETE files/:fileId` | `app.files`             |
 | `GET/PUT data/:otherId`                                                            | `kernel.appData`        |
-| `PUT apps/:otherId`, `DELETE apps/:otherId/data`                                   | `kernel.apps`           |
+| `PUT apps/:otherId`, `DELETE apps/:otherId/data`, `PUT apps/:otherId/permissions`  | `kernel.apps`           |
 
 ## Rules for routes
 
