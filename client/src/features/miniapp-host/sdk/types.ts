@@ -51,6 +51,17 @@ export interface MiniappDefinition<T = unknown> {
    * ("Keeps your brushing log"). Only what a reviewer grants works; see README.md.
    */
   permissions: Partial<Record<MiniappPermission, string>>;
+  /**
+   * Optional: permissions it can't work without. Above the normal tier, the owner is asked for
+   * them when first opening it, and saying no means not opening it. List only what it truly
+   * can't do without; everything else it asks for is asked on the same sheet, with a choice.
+   */
+  required?: MiniappPermission[];
+  /**
+   * Optional: permissions asked only when the feature using them is first used (`useAskPermission`,
+   * or a hook such as `useDocuments`), never at launch. For what only one feature needs.
+   */
+  askWhenUsed?: MiniappPermission[];
   /** What it keeps in its data, in a sentence (the Store's "Data" section). */
   dataUse?: string;
   /**
@@ -95,5 +106,11 @@ export function defineMiniapp<T>(def: MiniappDefinition<T>): MiniappDefinition<T
     throw new Error(`Miniapp id "${def.id}" is not allowed`);
   if (!/^\d+\.\d+\.\d+$/.test(def.version))
     throw new Error(`Miniapp "${def.id}": version must look like 1.0.0`);
+  const asked = Object.keys(def.permissions);
+  const listed = [...(def.required ?? []), ...(def.askWhenUsed ?? [])];
+  if (!listed.every((p) => asked.includes(p)))
+    throw new Error(`Miniapp "${def.id}": required and askWhenUsed must be in permissions`);
+  if (def.required?.some((p) => def.askWhenUsed?.includes(p)))
+    throw new Error(`Miniapp "${def.id}": a permission is required or askWhenUsed, not both`);
   return def;
 }

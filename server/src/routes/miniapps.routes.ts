@@ -61,6 +61,24 @@ miniappRoutes.put(
   }),
 );
 
+/** The owner's answers about an app's permissions (first launch, first use, Store page). */
+const consentBody = z
+  .object({
+    consent: z
+      .record(z.string().refine(isMiniappPermission, 'Unknown permission'), z.boolean())
+      .refine((c) => Object.keys(c).length > 0 && Object.keys(c).length <= 20, 'One to 20'),
+  })
+  .strict();
+miniappRoutes.put(
+  '/apps/:appId/permissions',
+  validate({ params: appParams, body: consentBody }),
+  asyncHandler(async (req, res) => {
+    if (BUILT_IN.has(req.params.appId!)) throw badRequest('Not a miniapp id');
+    await service.setConsent(ctxOf(req), req.params.appId!, req.body.consent);
+    res.json({ state: await stateOf(req) });
+  }),
+);
+
 miniappRoutes.put(
   '/order',
   validate({ body: z.object({ order: z.array(appId).max(200) }).strict() }),
@@ -222,6 +240,8 @@ const decisionBody = z
           .regex(/^[0-9a-f]{64}$/)
           .nullable(),
         system: z.boolean().optional(),
+        required: permissionList.optional(),
+        askWhenUsed: permissionList.optional(),
       })
       .strict(),
     requested: permissionList,
@@ -387,6 +407,33 @@ miniappRoutes.get(
   }),
 );
 
+// documents.read: the owner's own Documents, read only.
+miniappRoutes.get(
+  '/apps/:appId/gateway/documents',
+  validate({ params: appParams, query: previewQuery.extend({ folder: fileId.optional() }) }),
+  asyncHandler(async (req, res) => {
+    const folder = (req.query.folder as string | undefined) ?? null;
+    res.json(await gateway.listDocuments(ctxOf(req), callerOf(req), folder));
+  }),
+);
+
+for (const which of ['file', 'thumb'] as const) {
+  miniappRoutes.get(
+    `/apps/:appId/gateway/documents/:fileId/${which}`,
+    validate({ params: fileParams, query: fileQuery }),
+    asyncHandler(async (req, res) => {
+      const f = await gateway.openDocumentFile(
+        ctxOf(req),
+        callerOf(req),
+        req.params.fileId!,
+        which,
+        parseRange(req.get('range')),
+      );
+      await sendStoredFile(res, f, req.query.download === '1');
+    }),
+  );
+}
+
 // kernel.apps
 miniappRoutes.put(
   '/apps/:appId/gateway/apps/:otherId',
@@ -397,6 +444,15 @@ miniappRoutes.put(
   }),
   asyncHandler(async (req, res) => {
     await gateway.installApp(ctxOf(req), callerOf(req), req.params.otherId!, req.body.enabled);
+    res.json({ state: await stateOf(req) });
+  }),
+);
+
+miniappRoutes.put(
+  '/apps/:appId/gateway/apps/:otherId/permissions',
+  validate({ params: otherParams, query: previewQuery, body: consentBody }),
+  asyncHandler(async (req, res) => {
+    await gateway.setAppConsent(ctxOf(req), callerOf(req), req.params.otherId!, req.body.consent);
     res.json({ state: await stateOf(req) });
   }),
 );

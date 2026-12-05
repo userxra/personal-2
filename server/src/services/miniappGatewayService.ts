@@ -1,30 +1,35 @@
 import type {
   DocumentFile,
-  EntryKind,
   MiniappData,
+  MiniappDocuments,
   MiniappFiles,
   MiniappPermission,
   MiniappUsage,
   StorageInfo,
 } from '../../../shared/types.js';
+import * as folderRepo from '../data/folderRepo.js';
+import * as documentRepo from '../data/documentRepo.js';
 import * as repo from '../data/miniappRepo.js';
 import * as users from '../data/userRepo.js';
 import { AppError, notFound } from '../lib/errors.js';
 import type { Ctx } from './context.js';
 import { miniappUsage } from './activityService.js';
+import { listDocuments as listOwnDocuments, openDocument } from './documentService.js';
+import { MAX_DEPTH } from './folderService.js';
 import * as files from './miniappFileService.js';
-import { scanFiles } from './storageUsageService.js';
 import {
   deleteData,
   getData,
-  isInstalled,
   isSystemApp,
+  MAX_JSON,
   MAX_WALLPAPERS,
   putData,
+  requireAllowed,
+  setConsent,
   setInstall,
   WALLPAPER_APP,
 } from './miniappService.js';
-import { catalog, requireGrant } from './miniappReviewService.js';
+import { catalog } from './miniappReviewService.js';
 
 /**
  * Everything a miniapp can reach beyond its own data, each behind one permission. `appId` is the
@@ -44,9 +49,7 @@ async function allow(ctx: Ctx, caller: Caller, permission: MiniappPermission, wr
       throw new AppError(403, 'MINIAPP_PREVIEW', 'A trial run in Review never changes anything');
     return;
   }
-  await requireGrant(caller.appId, permission);
-  if (!(await isInstalled(ctx.userId, caller.appId)))
-    throw new AppError(403, 'MINIAPP_NOT_INSTALLED', 'This miniapp isn’t on your screen');
+  await requireAllowed(ctx.userId, caller.appId, permission);
 }
 
 /** `account.profile` */
@@ -59,7 +62,8 @@ export async function profile(ctx: Ctx, caller: Caller) {
 
 /**
  * `system.apps`: what was reviewed, and what is on this account (ids; names are in the app), with
- * the approved version, what it was granted, and whether it is a system app.
+ * the approved version, what it was granted, what the owner allowed, and whether it is a system
+ * app.
  */
 export async function apps(ctx: Ctx, caller: Caller) {
   await allow(ctx, caller, 'system.apps');
@@ -77,6 +81,7 @@ export async function apps(ctx: Ctx, caller: Caller) {
         installed: !!mine?.enabled || isSystemApp(entry),
         hasData: !!mine?.hasData,
         updatedAt: mine?.updatedAt ?? null,
+        consent: mine?.enabled ? (mine.consent ?? {}) : {},
       };
     }),
   };
@@ -147,48 +152,84 @@ export async function deleteFile(ctx: Ctx, caller: Caller, fileId: string): Prom
   await files.deleteFile(ctx, caller.appId, fileId);
 }
 
-// ---------------------------------------------------------------- system.storage
-
-const KINDS: EntryKind[] = ['journal', 'writing', 'note'];
+// ---------------------------------------------------------------- documents.read
 
 /**
- * `system.storage`: sizes and counts only, never names or contents. One small read per file in
- * Documents (sizes), the folder list, and one read per app with data.
+ * The owner's own folders: not managed, and not inside a managed folder (Entries, Miniapps).
+ * Those are each feature's own and never shown to an app.
+ */
+async function ownFolders(uid: string) {
+  const all = await folderRepo.listAll(uid);
+  const byId = new Map(all.map((f) => [f.id, f]));
+  const managed = (f: folderRepo.FolderRecord) => {
+    let at: folderRepo.FolderRecord | undefined = f;
+    for (let depth = 0; at && depth <= MAX_DEPTH; depth++) {
+      if (at.reservedFor) return true;
+      at = at.parentId ? byId.get(at.parentId) : undefined;
+    }
+    return false;
+  };
+  return new Map(all.filter((f) => !managed(f)).map((f) => [f.id, f]));
+}
+
+/** `documents.read`: one folder of the owner's own Documents (null: the top level), read only. */
+export async function listDocuments(
+  ctx: Ctx,
+  caller: Caller,
+  folderId: string | null,
+): Promise<MiniappDocuments> {
+  await allow(ctx, caller, 'documents.read');
+  const own = await ownFolders(ctx.userId);
+  const folder = folderId ? own.get(folderId) : null;
+  if (folderId && !folder) throw notFound('No such folder');
+  const { items } = await listOwnDocuments(ctx, { folderId: folderId ?? 'root', limit: 0 });
+  const path: { id: string; name: string }[] = [];
+  for (let at = folder?.parentId ? own.get(folder.parentId) : undefined; at;) {
+    path.unshift({ id: at.id, name: at.name });
+    at = at.parentId ? own.get(at.parentId) : undefined;
+    if (path.length > MAX_DEPTH) break;
+  }
+  return {
+    folder: folder ? { id: folder.id, name: folder.name } : null,
+    path,
+    folders: [...own.values()]
+      .filter((f) => f.parentId === folderId)
+      .map((f) => ({ id: f.id, name: f.name }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+    files: items,
+  };
+}
+
+/** `documents.read`: a file's bytes or thumbnail, only from the owner's own folders. */
+export async function openDocumentFile(
+  ctx: Ctx,
+  caller: Caller,
+  fileId: string,
+  which: 'file' | 'thumb',
+  range?: { start: number; end?: number },
+) {
+  await allow(ctx, caller, 'documents.read');
+  const [file, own] = await Promise.all([
+    documentRepo.get(ctx.userId, fileId),
+    ownFolders(ctx.userId),
+  ]);
+  // A managed file answers like a missing one, so ids can't be probed.
+  if (!file || (file.folderId !== null && !own.has(file.folderId))) throw notFound('No such file');
+  return openDocument(ctx, fileId, which, range);
+}
+
+// ---------------------------------------------------------------- system.storage
+
+/**
+ * `system.storage`: what miniapps keep, never anything else (Documents' own files and entry
+ * attachments stay out of the miniapps area). Sizes and counts only, never names or contents.
+ * The app folders' file sizes (one folder list, one query per 30 folders) and one read per app
+ * with data.
  */
 export async function storageInfo(ctx: Ctx, caller: Caller): Promise<StorageInfo> {
   await allow(ctx, caller, 'system.storage');
   const uid = ctx.userId;
-  const [{ files: sizes }, installed] = await Promise.all([scanFiles(uid), repo.listApps(uid)]);
-  const total = { bytes: 0, files: 0 };
-  const area = {
-    documents: { bytes: 0, files: 0 },
-    entries: { bytes: 0, files: 0 },
-    miniapps: { bytes: 0, files: 0 },
-  };
-  const kinds = new Map(KINDS.map((k) => [k, { bytes: 0, files: 0, entries: new Set<string>() }]));
-  const appFiles = new Map<string, { bytes: number; files: number }>();
-  for (const f of sizes) {
-    total.bytes += f.size;
-    total.files += 1;
-    const key = f.owner;
-    const appId = files.appOfKey(key);
-    const kind = key && !appId ? (key.split(':')[0] as EntryKind) : null;
-    const a = appId ? area.miniapps : kind ? area.entries : area.documents;
-    a.bytes += f.size;
-    a.files += 1;
-    if (appId) {
-      const u = appFiles.get(appId) ?? { bytes: 0, files: 0 };
-      u.bytes += f.size;
-      u.files += 1;
-      appFiles.set(appId, u);
-    } else if (kind && kinds.has(kind)) {
-      const k = kinds.get(kind)!;
-      k.bytes += f.size;
-      k.files += 1;
-      k.entries.add(key!);
-    }
-  }
-
+  const [appFiles, installed] = await Promise.all([files.usageByApp(uid), repo.listApps(uid)]);
   const withData = installed.filter((a) => a.hasData);
   const records = await Promise.all(withData.map((a) => repo.get(uid, a.id)));
   const dataBytes = new Map(
@@ -197,24 +238,24 @@ export async function storageInfo(ctx: Ctx, caller: Caller): Promise<StorageInfo
       .map((r) => [r.id, Buffer.byteLength(r.json ?? '')]),
   );
   const ids = new Set([...installed.map((a) => a.id), ...appFiles.keys()]);
+  const apps = [...ids]
+    .map((id) => ({
+      id,
+      dataBytes: dataBytes.get(id) ?? 0,
+      fileBytes: appFiles.get(id)?.bytes ?? 0,
+      files: appFiles.get(id)?.files ?? 0,
+    }))
+    .sort((a, b) => b.dataBytes + b.fileBytes - (a.dataBytes + a.fileBytes));
+  const total = { dataBytes: 0, fileBytes: 0, files: 0 };
+  for (const a of apps) {
+    total.dataBytes += a.dataBytes;
+    total.fileBytes += a.fileBytes;
+    total.files += a.files;
+  }
   return {
     total,
-    areas: (['documents', 'entries', 'miniapps'] as const).map((id) => ({ id, ...area[id] })),
-    entries: KINDS.map((kind) => ({
-      kind,
-      bytes: kinds.get(kind)!.bytes,
-      files: kinds.get(kind)!.files,
-      entries: kinds.get(kind)!.entries.size,
-    })),
-    apps: [...ids]
-      .map((id) => ({
-        id,
-        dataBytes: dataBytes.get(id) ?? 0,
-        fileBytes: appFiles.get(id)?.bytes ?? 0,
-        files: appFiles.get(id)?.files ?? 0,
-      }))
-      .sort((a, b) => b.dataBytes + b.fileBytes - (a.dataBytes + a.fileBytes)),
-    limits: { ...files.LIMITS, wallpapers: MAX_WALLPAPERS },
+    apps,
+    limits: { ...files.LIMITS, wallpapers: MAX_WALLPAPERS, dataBytes: MAX_JSON },
   };
 }
 
@@ -238,4 +279,16 @@ export async function clearApp(ctx: Ctx, caller: Caller, otherId: string) {
   await allow(ctx, caller, 'kernel.apps', true);
   requireOther(caller, otherId);
   await deleteData(ctx, otherId);
+}
+
+/** `kernel.apps`: the owner's answer about another app's permission (Settings' App info). */
+export async function setAppConsent(
+  ctx: Ctx,
+  caller: Caller,
+  otherId: string,
+  decisions: Partial<Record<MiniappPermission, boolean>>,
+) {
+  await allow(ctx, caller, 'kernel.apps', true);
+  requireOther(caller, otherId);
+  return setConsent(ctx, otherId, decisions);
 }

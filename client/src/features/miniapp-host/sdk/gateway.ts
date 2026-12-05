@@ -2,7 +2,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import type {
   DocumentFile,
+  MiniappConsent,
   MiniappData,
+  MiniappDocuments,
   MiniappFileLimits,
   MiniappFiles,
   MiniappPermission,
@@ -72,6 +74,8 @@ export interface MiniappListItem {
   system: boolean;
   installed: boolean;
   hasData: boolean;
+  /** What the owner allowed or not above the normal tier (empty for apps not on the screen). */
+  consent: MiniappConsent;
   /** Its description, author and what it asks for, when it is in this build. */
   about: MiniappSummary | null;
 }
@@ -115,7 +119,7 @@ export function usePermissionInfo(): {
   return q.data ?? null;
 }
 
-/** `system.storage`: how much space Documents take and where (sizes and counts only). */
+/** `system.storage`: how much space miniapps take, app by app, against their limits. */
 export function useStorageInfo(): Reach<StorageInfo> {
   return useGateway('system.storage', 'storage');
 }
@@ -290,5 +294,68 @@ export function useAppManager() {
     },
     [check, base, apply],
   );
-  return { denied: !allowed, setInstalled, clearApp };
+  /** The owner's answer about another app's permission (only above the normal tier). */
+  const setPermission = useCallback(
+    async (appId: string, permission: MiniappPermission, allowed: boolean) => {
+      check();
+      const { state } = await apiFetch<{ state: MiniappState }>(`${base}/${appId}/permissions`, {
+        method: 'PUT',
+        body: { consent: { [permission]: allowed } },
+      });
+      qc.setQueryData(STATE_KEY, state);
+      void qc.invalidateQueries({ queryKey: ['miniapps', 'gateway'] });
+    },
+    [check, base, qc],
+  );
+  return { denied: !allowed, setInstalled, clearApp, setPermission };
+}
+
+export interface AppDocuments {
+  /** Allowed by the owner now. */
+  allowed: boolean;
+  /**
+   * Asks the owner (a prompt, from something they did) and resolves true once allowed; false if
+   * they say no or review didn't grant it. `list` asks by itself, so call this only to ask ahead.
+   */
+  request: () => Promise<boolean>;
+  /**
+   * One folder of the owner's own Documents (no id: the top level), read only. Asks first if
+   * needed; throws if the owner doesn't allow it.
+   */
+  list: (folderId?: string | null) => Promise<MiniappDocuments>;
+  /** An address for `<img src>` or a download link (works once allowed). */
+  urlOf: (id: string, opts?: { thumb?: boolean; download?: boolean }) => string;
+}
+
+/**
+ * `documents.read`: the owner's own files and folders in Documents, read only. Never managed
+ * folders (entries, miniapps), never the vault. Meant to be asked when a feature needs it: put it
+ * in `askWhenUsed` and call `list()` from a tap ("Choose from Documents").
+ */
+export function useDocuments(): AppDocuments {
+  const { definition, grants, trial, ask } = useMiniapp();
+  const allowed = grants.has('documents.read');
+  const base = `/miniapps/apps/${definition.id}/gateway/documents`;
+  const suffix = trial ? 'preview=1' : '';
+  const request = useCallback(() => ask('documents.read'), [ask]);
+  const list = useCallback(
+    async (folderId?: string | null) => {
+      if (!(await ask('documents.read'))) throw new Error('Reading Documents wasn’t allowed');
+      const q = new URLSearchParams(suffix);
+      if (folderId) q.set('folder', folderId);
+      const qs = q.toString();
+      return apiFetch<MiniappDocuments>(`${base}${qs ? `?${qs}` : ''}`);
+    },
+    [ask, base, suffix],
+  );
+  const urlOf = useCallback(
+    (id: string, opts: { thumb?: boolean; download?: boolean } = {}) => {
+      const q = new URLSearchParams(suffix);
+      if (opts.download) q.set('download', '1');
+      const qs = q.toString();
+      return `${API_BASE}${base}/${id}/${opts.thumb ? 'thumb' : 'file'}${qs ? `?${qs}` : ''}`;
+    },
+    [base, suffix],
+  );
+  return { allowed, request, list, urlOf };
 }

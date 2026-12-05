@@ -37,8 +37,11 @@ export function statusOf(def: MiniappDefinition, state: MiniappState | undefined
 export const isLive = (def: MiniappDefinition, state: MiniappState | undefined) =>
   entryOf(def, state)?.status === 'published';
 
-/** What it was granted and still asks for (nothing unless it is in the Store). */
-export function grantsOf(
+/**
+ * What review granted it and this build still asks for, whatever the owner decided
+ * (nothing unless it is in the Store).
+ */
+export function reviewGrantsOf(
   def: MiniappDefinition,
   state: MiniappState | undefined,
 ): Set<MiniappPermission> {
@@ -46,6 +49,56 @@ export function grantsOf(
   if (e?.status !== 'published') return new Set();
   const asked = new Set(requestedOf(def));
   return new Set(e.granted.filter((p) => asked.has(p)));
+}
+
+/**
+ * Whether a permission needs the owner's own answer, as a phone's "dangerous" permissions do:
+ * everything above the normal tier (`needsConsent` in server/src/permissions.ts).
+ */
+export const needsConsent = (state: MiniappState | undefined, p: MiniappPermission) =>
+  (state?.tiers[p] ?? 'kernel') !== 'normal';
+
+/**
+ * What it may do now: granted in review and, above the normal tier, allowed by the owner. System
+ * apps hold what review granted (the server decides the same in `miniappAllowed`).
+ */
+export function grantsOf(
+  def: MiniappDefinition,
+  state: MiniappState | undefined,
+): Set<MiniappPermission> {
+  const granted = reviewGrantsOf(def, state);
+  if (entryOf(def, state)?.system) return granted;
+  const consent = state?.apps[def.id]?.consent ?? {};
+  return new Set([...granted].filter((p) => !needsConsent(state, p) || consent[p] === 'granted'));
+}
+
+/** How the owner is asked for a permission: at first launch, or when a feature first uses it. */
+export type AskKind = 'required' | 'launch' | 'whenUsed';
+
+export function askKindOf(def: MiniappDefinition, p: MiniappPermission): AskKind {
+  if (def.required?.includes(p)) return 'required';
+  if (def.askWhenUsed?.includes(p)) return 'whenUsed';
+  return 'launch';
+}
+
+/**
+ * What the first-launch sheet asks, if anything: the permissions it can't work without that
+ * aren't allowed yet, and the others asked at launch that have no answer yet. Normal ones and
+ * asked-when-used ones are never on it; system apps and apps not on the screen are never asked.
+ */
+export function launchAsk(
+  def: MiniappDefinition,
+  state: MiniappState | undefined,
+): { required: MiniappPermission[]; also: MiniappPermission[] } | null {
+  const install = state?.apps[def.id];
+  if (!install?.enabled || entryOf(def, state)?.system) return null;
+  const consent = install.consent ?? {};
+  const asked = [...reviewGrantsOf(def, state)].filter((p) => needsConsent(state, p));
+  const required = asked.filter(
+    (p) => askKindOf(def, p) === 'required' && consent[p] !== 'granted',
+  );
+  const also = asked.filter((p) => askKindOf(def, p) === 'launch' && !consent[p]);
+  return required.length || also.length ? { required, also } : null;
 }
 
 export const may = (

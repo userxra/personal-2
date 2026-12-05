@@ -14,7 +14,7 @@ export default defineMiniapp<TimeData>({
     'The last 14 days as bars, or as a table.',
     'Only active time counts: a screen left open in the background does not.',
   ],
-  version: '1.0.0',
+  version: '1.1.0',
   category: 'insights',
   author: 'Notebook',
   permissions: {
@@ -24,6 +24,8 @@ export default defineMiniapp<TimeData>({
     'app.storage': 'Remembers the period you last looked at.',
     'app.widget': 'A Home card with today’s time in miniapps.',
   },
+  // Without the time recorded there is nothing to show.
+  required: ['system.usage.miniapps'],
   dataUse: 'Only the period you last picked (today, 7 days, 30 days or all time).',
   icon: { glyph: TimeGlyph, background: '#d9631e', gradient: ['#ffa24d', '#d2531a'] },
   App: lazy(() => import('./App')),

@@ -23,7 +23,9 @@ It is added only once they agree (`docs/MINIAPPS.md`, "Adding a capability").
 - It may not use `fetch`, `XMLHttpRequest`, `WebSocket`, `localStorage`, `sessionStorage`,
   `indexedDB`, cookies, `eval` or `window.open` (lint fails): data and anything outside the app
   come only through the toolkit, behind its permissions.
-- It declares its `version`, `category`, `author` and every permission it needs, with a reason.
+- It declares its `version`, `category`, `author` and every permission it needs, with a reason,
+  and, above the normal tier, when the owner is asked for each (`required`, `askWhenUsed`: see
+  "Asking the owner").
   It reaches the Store only once the owner approves it in **Store → Review** (see "Permissions").
 - No server code, no new pages, no changes to `client/src`. Data, routes, the Store, icons and
   widgets come from the framework.
@@ -81,6 +83,8 @@ export default defineMiniapp<WaterData>({
     'app.widget': 'A Home card with today’s glasses.',
     'app.badge': 'A dot when today is under eight glasses.',
   },
+  // required: ['system.apps'], // optional: above the normal tier, what it can't work without (asked at first launch)
+  // askWhenUsed: ['documents.read'], // optional: asked only when a feature first uses it, never at launch
   dataUse: 'The number of glasses per day. Nothing else.', // optional: the Store's "Data"
   icon: {
     glyph: Droplet, // a lucide icon, or an SVG component ({ className, strokeWidth })
@@ -135,8 +139,9 @@ the `teeth` app does, so the manifest stays small.)
 | -------------------------------------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `defineMiniapp(def)`                                                       |                         | Declares the app (the manifest's default export).                                                                                                                                                                |
 | `useAppData<T>()`                                                          | `app.storage`           | `{ data, update, isLoading, isSaving, error }`: the app's own data, synced to the account. `update(fn)` changes it at once and saves it in the background. Without the permission: `initialData`, nothing saved. |
-| `useMiniapp()`                                                             |                         | `{ definition, place, open, grants, trial, opened }`: `place` is `'app'` or `'widget'`; `open()` opens the app's screen (from a widget); `trial` is a reviewer's trial run (nothing is saved); `opened` is what the site opened it for (`app:<id>` for Settings' Miniapp info), else null. |
+| `useMiniapp()`                                                             |                         | `{ definition, place, open, grants, trial, opened, ask }`: `place` is `'app'` or `'widget'`; `open()` opens the app's screen (from a widget); `grants` is what it may do now (granted in review and allowed by the owner); `trial` is a reviewer's trial run (nothing is saved); `opened` is what the site opened it for (`app:<id>` for Settings' Miniapp info), else null. |
 | `usePermission(p)`                                                         |                         | Whether the app holds a permission, to leave out what it may not do.                                                                                                                                             |
+| `useAskPermission()`                                                       |                         | `ask(p)`: asks the owner for a permission when a feature needs it (a prompt; resolves `true` once allowed). Call it from a tap, never on opening. |
 | `useView(name)`                                                            |                         | Names the part of the app on screen (`'stats'`), so time is recorded per part.                                                                                                                                   |
 | `useNow(everyMs?)`                                                         |                         | The current time, re-rendering each minute (and when the app comes back to the screen).                                                                                                                          |
 | `dayKey(date?, startHour?)`                                                |                         | `YYYY-MM-DD` of a moment. With `startHour` 3, 00:00 to 02:59 still counts as the day before.                                                                                                                     |
@@ -145,12 +150,13 @@ the `teeth` app does, so the manifest stays small.)
 | `useStatusBarColor(colour)`                                                | `app.fullScreen`        | Colours the phone's status bar while the component shows (for a full-screen app's coloured top).                                                                                                                 |
 | `useToast()`                                                               | `app.notify`            | `toast({ message, tone?: 'error', action?: { label, onClick } })`.                                                                                                                                               |
 | `useAccountProfile()`                                                      | `account.profile`       | `{ data: { displayName, memberSince }, isLoading, error, denied }`.                                                                                                                                              |
-| `useMiniappList()`                                                         | `system.apps`           | Every miniapp: id, name, icon, review status, installed, has data.                                                                                                                                               |
+| `useMiniappList()`                                                         | `system.apps`           | Every miniapp: id, name, icon, review status, what review granted, what the owner allowed (`consent`), installed, has data.                                                                                        |
 | `useMiniappUsage({ from, to })`                                            | `system.usage.miniapps` | Time in the miniapps area by place (`screen`, `store`, `store:<id>`, `wallpaper`, `review`, `app:<id>`, `app:<id>:<view>`), per day (at most 400 days) and all time.                                             |
 | `useKernel()`                                                              | `kernel.appData`        | `readAppData(id)`, `writeAppData(id, data, rev)`: any app's data.                                                                                                                                                |
 | `useAppFiles()`                                                            | `app.files`             | `{ files, used, allUsed, limits, upload(file), remove(id), urlOf(id, { thumb?, download? }), denied }`: the app's own files in Documents / Miniapps / <app id>. Uploads past the limits are refused.             |
-| `useStorageInfo()`                                                         | `system.storage`        | What is stored where: Documents by area, entry attachments by kind, each app's data and files, the limits.                                                                                                       |
-| `useAppManager()`                                                          | `kernel.apps`           | `setInstalled(id, on)`, `clearApp(id)` (data and files) for other apps; never itself or a system app's place.                                                                                                    |
+| `useStorageInfo()`                                                         | `system.storage`        | What miniapps keep: all together and each app's data and files, with the limits. Nothing outside miniapps.                                                                                                       |
+| `useDocuments()`                                                           | `documents.read`        | `{ allowed, request(), list(folderId?), urlOf(id, { thumb?, download? }) }`: the owner's own Documents, read only (never managed folders). `list` asks the owner first if needed. Meant for `askWhenUsed`.       |
+| `useAppManager()`                                                          | `kernel.apps`           | `setInstalled(id, on)`, `clearApp(id)` (data and files), `setPermission(id, p, on)` (the owner's answer) for other apps; never itself or a system app's place.                                                    |
 | `usePermissionInfo()`                                                      |                         | Every permission with its label, description and tier (`MiniappPermissionInfo`, `MiniappPermissionTier`).                                                                                                        |
 | `useOpenPlace()`                                                           |                         | `go('home' \| 'store' \| 'wallpaper' \| 'app:<id>' \| 'store:<id>')`: sends the owner elsewhere in the miniapps area (nothing in a trial run).                                                                   |
 | `useBackToClose(open, onClose)`                                            |                         | The phone's Back closes something the app shows on top (a sheet, a page in a stack).                                                                                                                             |
@@ -174,11 +180,32 @@ Like a phone's: an app gets only what it asks for **and** the owner grants. Four
 | normal    | `app.notify`            | `useToast`.                                                     |
 | sensitive | `account.profile`       | The account's display name and since when it exists.            |
 | sensitive | `app.files`             | Files of its own in Documents / Miniapps / <app id> (limits).   |
+| sensitive | `documents.read`        | The owner's own Documents files and folders, read only.         |
 | system    | `system.apps`           | Which miniapps there are and which are on the account.          |
 | system    | `system.usage.miniapps` | Time spent in the miniapps area, by app and part.               |
-| system    | `system.storage`        | How much is stored where (Documents, entries, each app).        |
+| system    | `system.storage`        | How much miniapps keep: each app's data and files, the limits.  |
 | kernel    | `kernel.appData`        | Read and replace any app's data.                                |
 | kernel    | `kernel.apps`           | Put other apps on the screen or off, delete their data/files.   |
+
+### Asking the owner
+
+As on a phone, a permission works only when review granted it **and**, above the normal tier, the
+owner allowed it on their account:
+
+- **Normal** permissions come with the app: nothing to answer.
+- **Needed to work** (`required`): asked on a sheet when the app is first opened. The owner
+  allows them or leaves; the app never runs without them (and asks again if one is turned off).
+- **Asked at first launch** (every other one above normal, the default): on the same sheet, each
+  with a switch that starts on. Most apps need these to work well; the owner can say no.
+- **Asked when used** (`askWhenUsed`): never at launch. The first time a feature needs it, call
+  `useAskPermission()` (or a hook that asks by itself, such as `useDocuments().list`) from
+  something the owner did; a prompt asks. Use it for what only one feature needs.
+
+The look follows the most dangerous permission asked (sensitive calm, system amber, kernel red
+with a warning). Answers are kept per account, can be changed on the app's Store page or in
+Settings, and are forgotten when the app is taken off the screen. A denied permission behaves as
+not granted: hooks say `denied: true`. System apps hold what review granted without asking.
+Widgets of an app with questions left show "Open <name> to finish setting it up" instead.
 
 Ask for the least that works, and give a short, true reason for each (`permissions`). The list
 and its labels are in `server/src/permissions.ts` (`MINIAPP_PERMISSIONS`); a new kind of access is
@@ -240,10 +267,12 @@ squircle. Brush uses both: Molar's face, in his current form and mood, on that f
 
 ## Checklist
 
-1. Create the folder and files above, with `version`, `category`, `author` and `permissions`.
+1. Create the folder and files above, with `version`, `category`, `author` and `permissions`
+   (and `required` / `askWhenUsed` for what needs them, above the normal tier).
 2. `npm run typecheck`, `npm run lint`, `npm run build` (from the repository root).
 3. Open More → Miniapps → Store → Review, try it, grant its permissions and publish it.
-4. In the Store, press **Get**, open the app; tick "Widget on Home" if it has one.
+4. In the Store, press **Get**, open the app and answer its permission sheet; tick "Widget on
+   Home" if it has one. Try saying no to each optional permission: the app must still work.
 5. Look at it at phone width (~390px) in dark and light mode.
 
 ## Existing miniapps
@@ -257,6 +286,6 @@ squircle. Brush uses both: Molar's face, in his current form and mood, on that f
   colour at 3, 7, 14, 30, 100 and 365 days. The art is SVG built in `art.ts` from constants and
   shown by `Molar.tsx`. The screen is full screen and has its own light (default) and dark look, or follows the site (`theme.ts`, the button at the top right, saved in the app's data). It opens on a hero (`Hero.tsx`): the streak in big numbers over the current form's colour, and every form in a row to swipe through, forms not reached shown only as an outline; below it, cards for today, the streak badges (`Badges.tsx`, flames not reached greyed out) and the history. Live icon (form and mood), widget, badge for brushes due today.
 - `speed-write` (**Speed write**): a typing trainer. A freshly generated text (`logic.ts` `generate`: sentence templates over word pools plus short lines, so it never repeats) fills in as you type; mistakes stay red until fixed. Options (saved in the app's data): 10/25/50/100 words, numbers, signs ($ € £ % & #), apostrophes, punctuation, capitals. Live wpm, accuracy and time, a result card (wpm, accuracy, raw, time, new best), stats, a trend line and recent runs (last 400 runs kept). Tab is a new text, Esc restarts. Stats and the trend are split All / Computer / Phone and by text length (10, 25, 50, 100 words; a run counts under the nearest length to its word count) (each run is tagged by the device it was typed on, from `device.ts`; runs from before the split show under All only). Any run can be deleted (right click, long press or the three dots, with Undo; deleted times are kept in `gone` so merging devices cannot bring them back); "See all text" lists the latest 30. Home widget.
-- `miniapp-time` (**My Miniapps Time**, system tier: `system.usage.miniapps`, `system.apps`, plus `app.storage` for the period last picked and `app.widget`): time spent in the miniapps area for today, the last 7 or 30 days or all time (`logic.ts` adds places up by app and part). Apps largest first, each with its icon, a share bar, how often it was opened and, opened, its parts (its screen, named views such as Speed write's `runs`, its Store page, Review); time around the apps (the miniapps screen, Store, wallpaper, Review); the last 14 days as bars (tap a bar for its numbers) or a table. Home widget: today's time and the app most used.
-- `storage` (**Storage**, system app: `system.storage`, `system.apps`): what is stored where. The total in Documents with a bar by area (your files, entry attachments, miniapps), entry attachments by area, and miniapps' files against the all-apps limit with each app's data and files (tap one for its Store page). Reads only; no kernel access.
-- `settings` (**Settings**, system app: `account.profile`, `system.apps`, `system.storage`, `system.usage.miniapps`, `kernel.apps`, and `kernel.appData` only to show an app's data, read only): a phone's settings. Profile, Apps (on the screen, system apps, the rest; each app's Miniapp info page (`AppPage.tsx`): Open, Remove or Add, Clear data, storage, time used, Store page, its permissions; Storage and data shows the saved data itself, read only), Storage at a glance, Permissions (each by tier, with the apps holding it), Wallpaper, Store, About. Pages are a stack; Back closes the top one (`useBackToClose`). Opened with `opened` = `app:<id>` (holding an app on the screen, Miniapp info), that app's page is the first screen and Back leaves Settings. `nav.tsx` has the rows and groups, `logic.ts` small helpers.
+- `miniapp-time` (**My Miniapps Time**, system tier: `system.usage.miniapps` (required), `system.apps`, plus `app.storage` for the period last picked and `app.widget`): time spent in the miniapps area for today, the last 7 or 30 days or all time (`logic.ts` adds places up by app and part). Apps largest first, each with its icon, a share bar, how often it was opened and, opened, its parts (its screen, named views such as Speed write's `runs`, its Store page, Review); time around the apps (the miniapps screen, Store, wallpaper, Review); the last 14 days as bars (tap a bar for its numbers) or a table. Home widget: today's time and the app most used.
+- `storage` (**Storage**, system app: `system.storage`, `system.apps`): what miniapps keep, and nothing outside them (Documents shows its own storage). The total, all apps' files against the shared limit, each app with its data and files against its own limits (tap one for its Store page), the wallpaper's pictures, and the limits. Reads only; no kernel access.
+- `settings` (**Settings**, system app: `account.profile`, `system.apps`, `system.storage`, `system.usage.miniapps`, `kernel.apps`, and `kernel.appData` only to show an app's data, read only): a phone's settings. Profile, Apps (on the screen, system apps, the rest; each app's Miniapp info page (`AppPage.tsx`): Open, Remove or Add, Clear data, storage, time used, Store page, its permissions with a switch each for the owner's answer; Storage and data shows the saved data itself, read only), Storage (what miniapps keep) at a glance, Permissions (each by tier, with the apps holding it), Wallpaper, Store, About. Pages are a stack; Back closes the top one (`useBackToClose`). Opened with `opened` = `app:<id>` (holding an app on the screen, Miniapp info), that app's page is the first screen and Back leaves Settings. `nav.tsx` has the rows and groups, `logic.ts` small helpers.

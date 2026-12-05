@@ -1,5 +1,7 @@
 import type {
   DocumentFile,
+  MiniappConsent,
+  MiniappPermission,
   MiniappData,
   MiniappFolder,
   MiniappInstall,
@@ -11,6 +13,12 @@ import type {
 import * as repo from '../data/miniappRepo.js';
 import * as storage from '../data/storage.js';
 import { AppError, badRequest, notFound } from '../lib/errors.js';
+import {
+  MINIAPP_PERMISSION_TIERS,
+  miniappAllowed,
+  miniappMay,
+  needsConsent,
+} from '../permissions.js';
 import { notifyChange, type Ctx } from './context.js';
 import * as files from './miniappFileService.js';
 import { catalog, requireGrant, requirePublished } from './miniappReviewService.js';
@@ -44,6 +52,7 @@ export async function getState(ctx: Ctx, canReview = false): Promise<MiniappStat
   return {
     catalog: reviewed,
     canReview,
+    tiers: MINIAPP_PERMISSION_TIERS,
     settings: {
       wallpaper: settings.wallpaper ?? DEFAULT_WALLPAPER,
       order: settings.order ?? [],
@@ -56,7 +65,7 @@ export async function getState(ctx: Ctx, canReview = false): Promise<MiniappStat
           .filter(([, e]) => isSystemApp(e))
           .map(([id, e]): [string, MiniappInstall] => [
             id,
-            { enabled: true, onHome: false, hasData: false, updatedAt: e.reviewedAt },
+            { enabled: true, onHome: false, hasData: false, updatedAt: e.reviewedAt, consent: {} },
           ]),
       ),
       ...Object.fromEntries(
@@ -67,6 +76,7 @@ export async function getState(ctx: Ctx, canReview = false): Promise<MiniappStat
             onHome: a.onHome,
             hasData: a.hasData,
             updatedAt: a.updatedAt,
+            consent: a.consent ?? {},
           },
         ]),
       ),
@@ -74,10 +84,55 @@ export async function getState(ctx: Ctx, canReview = false): Promise<MiniappStat
   };
 }
 
-/** Whether the app is on this account's screen (got from the Store, or a system app). */
-export async function isInstalled(uid: string, appId: string): Promise<boolean> {
+/**
+ * Throws 403 unless the app may use `permission` for this owner now: in the Store and granted
+ * it, on their screen, and (above the normal tier) allowed by them (`miniappAllowed`).
+ */
+export async function requireAllowed(
+  uid: string,
+  appId: string,
+  permission: MiniappPermission,
+): Promise<void> {
+  await requireGrant(appId, permission);
   const [install, reviewed] = await Promise.all([repo.get(uid, appId), catalog()]);
-  return !!install?.enabled || isSystemApp(reviewed[appId]);
+  const entry = reviewed[appId];
+  if (!install?.enabled && !isSystemApp(entry))
+    throw new AppError(403, 'MINIAPP_NOT_INSTALLED', 'This miniapp isn’t on your screen');
+  if (!miniappAllowed(entry, install?.consent, permission))
+    throw new AppError(
+      403,
+      'MINIAPP_CONSENT',
+      install?.consent?.[permission] === 'denied'
+        ? `You didn’t allow this miniapp “${permission}”`
+        : `This miniapp hasn’t asked you for “${permission}” yet`,
+      { permission },
+    );
+}
+
+/**
+ * The owner's answers about an app's permissions (the first-launch sheet, a prompt when a
+ * feature is first used, the Store page, Settings). Only for an app on their screen, only for
+ * permissions that need consent and that review granted it. System apps aren't asked.
+ */
+export async function setConsent(
+  ctx: Ctx,
+  appId: string,
+  decisions: Partial<Record<MiniappPermission, boolean>>,
+): Promise<MiniappConsent> {
+  const [install, reviewed] = await Promise.all([repo.get(ctx.userId, appId), catalog()]);
+  const entry = reviewed[appId];
+  if (isSystemApp(entry)) throw badRequest('A system app holds what review granted it');
+  if (!install?.enabled || entry?.status !== 'published')
+    throw new AppError(403, 'MINIAPP_NOT_INSTALLED', 'This miniapp isn’t on your screen');
+  const consent: MiniappConsent = { ...(install.consent ?? {}) };
+  for (const [p, allowed] of Object.entries(decisions) as [MiniappPermission, boolean][]) {
+    if (!needsConsent(p)) throw badRequest(`“${p}” needs no answer: it comes with the app`);
+    if (!miniappMay(entry, p)) throw badRequest(`This miniapp wasn’t granted “${p}” in review`);
+    consent[p] = allowed ? 'granted' : 'denied';
+  }
+  await repo.setConsent(ctx.userId, appId, consent);
+  notifyChange(ctx, 'miniapp', appId);
+  return consent;
 }
 
 /** Enable ("install") or disable ("uninstall") an app, and show its widget on Home or not. */
@@ -95,6 +150,8 @@ export async function setInstall(
   // A disabled app's widget leaves Home too.
   const next = patch.enabled === false ? { ...patch, onHome: false } : patch;
   await repo.setInstall(ctx.userId, appId, next);
+  // Taken off the screen, it forgets what the owner allowed: got again, it asks again.
+  if (patch.enabled === false) await repo.setConsent(ctx.userId, appId, {});
   if (patch.enabled !== undefined) {
     const order = (await repo.getSettings(ctx.userId)).order ?? [];
     const without = order.filter((id) => id !== appId);

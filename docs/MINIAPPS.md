@@ -22,9 +22,10 @@ the site's state, no new route outside the gateway, no granting permissions in c
 | The apps                      | `client/miniapps/<id>/` (manifest `index.ts`, `App.tsx`, optional `Widget.tsx`)              |
 | Finding apps at build time    | `client/src/features/miniapp-host/registry.ts` (`import.meta.glob`)                          |
 | Toolkit                       | `client/src/features/miniapp-host/sdk/` (alias `@miniapp/sdk`; `index.ts` lists exports)     |
-| Running an app                | `Runtime.tsx` (context: grants, trial, `go`, `opened`), `Frame.tsx`                          |
+| Running an app                | `Runtime.tsx` (context: grants, trial, `go`, `opened`, `ask`), `Frame.tsx`                   |
 | Screen, Store, Wallpaper      | `MiniappsPage.tsx`, `StorePage.tsx`, `StoreAppPage.tsx`, `WallpaperPage.tsx`                 |
-| Status and grants             | `access.ts` (`statusOf`, `grantsOf`, `may`, `needsReview`); `enabledApps` in `api.ts`        |
+| Status and grants             | `access.ts` (`statusOf`, `grantsOf`, `launchAsk`, `askKindOf`, `needsReview`); `enabledApps` |
+| Asking the owner              | `Consent.tsx` (first-launch sheet, ask-when-used prompt), shown by `MiniappScreen`, `Runtime` |
 | Review                        | `review/ReviewListPage.tsx`, `review/ReviewAppPage.tsx`, `review/inspect.ts` (code report)   |
 | Server: install, data, screen | `services/miniappService.ts`, `data/miniappRepo.ts`                                          |
 | Server: review and catalog    | `services/miniappReviewService.ts`, `data/miniappCatalogRepo.ts`                             |
@@ -60,11 +61,14 @@ the site's state, no new route outside the gateway, no granting permissions in c
    running with its old grants meanwhile (status `update`).
 5. Taking an app out hides it everywhere and keeps its data and place.
 6. Installed (on the screen) or not is per account (`PUT /api/miniapps/apps/:appId`).
+7. On first opening, the owner answers for what it asks above the normal tier (see "The owner's
+   consent"). Taking it off the screen forgets those answers.
 
 ## Permissions
 
 Four tiers, decided in `permissions.ts`. Each permission is granted per app in Review, and only
-what was granted works.
+what was granted works. Above the normal tier, the owner must also say yes on their account
+(below).
 
 | Permission              | Tier      | Allows                                                           | Server check                 | Toolkit                             |
 | ----------------------- | --------- | ---------------------------------------------------------------- | ---------------------------- | ----------------------------------- |
@@ -76,19 +80,63 @@ what was granted works.
 | `app.notify`            | normal    | Short messages (toasts)                                          | (host only)                  | `useToast`                          |
 | `app.files`             | sensitive | Files of its own in Documents / Miniapps / <id>, limited         | gateway `files`              | `useAppFiles`                       |
 | `account.profile`       | sensitive | The owner's display name and since when                          | gateway `profile`            | `useAccountProfile`                 |
+| `documents.read`        | sensitive | The owner's own Documents files and folders, read only           | gateway `documents`          | `useDocuments`                      |
 | `system.apps`           | system    | Which miniapps exist, their status and grants                    | gateway `apps`               | `useMiniappList`                    |
 | `system.usage.miniapps` | system    | Time in the miniapps area, by app and part                       | gateway `usage/miniapps`     | `useMiniappUsage`                   |
-| `system.storage`        | system    | How much is stored where                                         | gateway `storage`            | `useStorageInfo`                    |
+| `system.storage`        | system    | What miniapps keep: each app's data and files, the limits        | gateway `storage`            | `useStorageInfo`                    |
 | `kernel.appData`        | kernel    | Read and replace any app's data                                  | gateway `data/:otherId`      | `useKernel`                         |
-| `kernel.apps`           | kernel    | Put other apps on the screen or off; delete their data and files | gateway `apps/:otherId`      | `useAppManager`                     |
+| `kernel.apps`           | kernel    | Other apps on the screen or off; delete their data and files; change the owner's answers | gateway `apps/:otherId` | `useAppManager` |
 
 "Host only" permissions decide what the host draws; they hold nothing on the server.
+
+`system.storage` never reaches outside miniapps: it counts the apps' folders and saved data only
+(`miniappFileService.usageByApp`), never the owner's own files or entry attachments. Documents
+shows those itself. `documents.read` is the only way an app sees the owner's own files, and only
+read-only, never managed folders (entries, miniapps) or anything inside them, never the vault.
+
+### The owner's consent
+
+Like a phone's runtime permissions. A permission works for an app only when:
+
+1. review granted it (`miniappMay`), and
+2. it is `normal`, or the app is a system app, or the owner said yes on their account
+   (`miniappAllowed` in `permissions.ts`; the server checks it in `requireAllowed` for every
+   gateway call, the client in `grantsOf`).
+
+Answers are stored per install, `users/{uid}/miniapps/{appId}.consent`
+(`{ "<permission>": "granted" | "denied" }`), set with `PUT /api/miniapps/apps/:appId/permissions`
+(`{ consent: { "<permission>": true | false } }`; only for an app on the screen, only for what
+review granted above the normal tier) and cleared when the app is taken off the screen. A
+permission with no answer was never asked (403 `MINIAPP_CONSENT`, like a no).
+
+When the owner is asked, from the app's manifest:
+
+| Manifest                   | Asked                                                    | Saying no                         |
+| -------------------------- | -------------------------------------------------------- | --------------------------------- |
+| (normal tier)              | never: comes with the app                                | -                                 |
+| `required: [...]`          | on the first-launch sheet, "Needed to work", no switch   | leaves the app; asked again       |
+| anything else above normal | on the same sheet, "It also asks to", a switch (on)      | the app runs without it           |
+| `askWhenUsed: [...]`       | a prompt the first time a feature needs it (`ask`)       | the feature says it isn't allowed |
+
+- The sheet (`LaunchSheet`) shows before the app runs (`MiniappScreen`, `launchAsk`) whenever a
+  required one isn't allowed or another launch one has no answer: new apps, and updates whose
+  new permission was granted in review. Closing it (Back, Escape) leaves without answering.
+- The prompt (`AskPrompt`) comes from `useAskPermission()` (and `useDocuments().list`), asked from
+  something the owner did. It asks again after a no, but only when the owner uses the feature.
+- The look follows the most dangerous permission: sensitive calm (accent), system amber with a
+  note, kernel red with a warning and a red Allow button.
+- Answers can be changed on the app's Store page (a switch per permission) and in Settings' App
+  info (through `kernel.apps`: `PUT gateway/apps/:otherId/permissions`).
+- A widget of an app with questions left shows "Open <name> to finish setting it up" (`Runtime`).
+- System apps hold what review granted, unasked (they come with the site, as a phone's own apps
+  do); trial runs in Review use the reviewer's ticks.
 
 ### The gateway
 
 `/api/miniapps/apps/:appId/gateway/*`. `appId` is the calling app, sent by the toolkit from its
-own definition. `allow()` in `miniappGatewayService` requires: the app is published, granted the
-permission, and on the owner's screen (system apps always are). `?preview=1` (a reviewer's trial
+own definition. `allow()` in `miniappGatewayService` (through `requireAllowed`) requires: the app
+is published, granted the permission, on the owner's screen (system apps always are), and allowed
+by the owner above the normal tier. `?preview=1` (a reviewer's trial
 run) may read with what the app asks for, and never write (`MINIAPP_PREVIEW`). `kernel.apps`
 refuses the calling app itself and Wallpaper (`requireOther`); the built-in ids are refused as
 callers.
@@ -104,7 +152,8 @@ Only after the owner agreed (see the rule at the top). Then, in one change:
 4. A toolkit hook in `sdk/gateway.ts` that checks `grants.has(...)` and says `denied` without
    it; export it from `sdk/index.ts`; add it to `NEEDS` in `review/inspect.ts` so Review flags
    an app that uses it without asking.
-5. Tests in `server/test/` (granted, not granted, not installed, preview).
+5. Tests in `server/test/` (granted, not granted, not installed, not allowed by the owner,
+   preview). Decide with the owner whether apps should ask for it at launch or when used.
 6. Docs: the table above, [API.md](API.md), the toolkit and permission tables in
    `client/miniapps/README.md`.
 7. An app that wants it declares it with a reason and raises its `version`; it goes back to
@@ -115,12 +164,13 @@ Only after the owner agreed (see the rule at the top). Then, in one change:
 `system: true` in a manifest (only for apps that come with the site: Storage and Settings).
 Once published, the catalog entry carries `system`; `getState` puts it on every account, it can't
 be removed (409 `MINIAPP_SYSTEM`) and the Store lists it apart (decision 38). It still needs
-Review like any app, and only granted permissions work.
+Review like any app, and only granted permissions work. The owner isn't asked about a system
+app's permissions.
 
 | App        | Permissions                                                                                                                                |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `storage`  | `system.storage`, `system.apps` (reads only, no kernel access)                                                                             |
-| `settings` | `account.profile`, `system.apps`, `system.storage`, `system.usage.miniapps`, `kernel.apps`, `kernel.appData` (reads only, for "Show data") |
+| `storage`  | `system.storage`, `system.apps` (reads only, no kernel access; only what miniapps keep)                                                    |
+| `settings` | `account.profile`, `system.apps`, `system.storage`, `system.usage.miniapps`, `kernel.apps` (also the owner's answers), `kernel.appData` (reads only, for "Show data") |
 
 ## Host and app contract
 
