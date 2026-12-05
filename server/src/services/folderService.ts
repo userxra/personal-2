@@ -21,7 +21,8 @@ import {
   requireFolderOrRoot,
 } from './documentService.js';
 import { ensureLibraryMigrated } from './libraryMigration.js';
-import { folderChangeAllowed } from '../permissions.js';
+import { folderChangeAllowed, storageQuota } from '../permissions.js';
+import { scanFiles } from './storageUsageService.js';
 import { recordAction } from './activityService.js';
 
 /** Deep enough for any real archive, shallow enough that walking up a path stays cheap. */
@@ -263,12 +264,18 @@ export async function folderUsage(ctx: Ctx, folderIds: string[]): Promise<Folder
  * the client keeps the answer cached until the library changes.
  */
 export async function folderSizes(ctx: Ctx): Promise<FolderSizes> {
-  const [all, files] = await Promise.all([
-    folders.listAll(ctx.userId),
-    documents.listSizes(ctx.userId),
-  ]);
+  const { folders: all, files } = await scanFiles(ctx.userId);
   const parent = new Map(all.map((f) => [f.id, f.parentId]));
-  const out: FolderSizes = { folders: {}, total: { bytes: 0, files: 0 } };
+  const own = files.filter((f) => f.area === 'documents');
+  const out: FolderSizes = {
+    folders: {},
+    total: { bytes: 0, files: 0 },
+    own: {
+      bytes: own.reduce((n, f) => n + f.size, 0),
+      files: own.length,
+      quota: storageQuota(ctx).documents,
+    },
+  };
   for (const file of files) {
     out.total.bytes += file.size;
     out.total.files += 1;

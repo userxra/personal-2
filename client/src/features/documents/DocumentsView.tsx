@@ -14,8 +14,13 @@ import {
   Upload,
 } from 'lucide-react';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import type { DocumentFile, DocumentFolder, FolderUsage } from '../../../../shared/types';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import type {
+  DocumentFile,
+  DocumentFolder,
+  FolderSizes,
+  FolderUsage,
+} from '../../../../shared/types';
 import { Button } from '../../components/ui/Button';
 import { PointMenu, type MenuItem } from '../../components/ui/Menu';
 import { Empty, ErrorNote } from '../../components/ui/misc';
@@ -553,7 +558,19 @@ export function DocumentsView() {
         tone: 'error',
       });
     }
-    const ok = all.filter((f) => f.size <= MAX_UPLOAD_BYTES);
+    let ok = all.filter((f) => f.size <= MAX_UPLOAD_BYTES);
+    // The server checks the allowance on every upload; this only spares sending what won't fit.
+    const own = sizes.data?.own;
+    if (own && ok.length) {
+      let room = own.quota - own.bytes;
+      const fits = ok.filter((f) => (f.size <= room ? ((room -= f.size), true) : false));
+      if (fits.length < ok.length)
+        toast({
+          message: `Not enough room in your storage for ${countLabel(ok.length - fits.length, 'file', 'files')}. See Storage at the bottom of Documents.`,
+          tone: 'error',
+        });
+      ok = fits;
+    }
     if (ok.length) uploads.add(ok, target, locationLabel(tree, target));
   };
 
@@ -795,7 +812,9 @@ export function DocumentsView() {
         )}
       </div>
 
-      <p className="mt-8 text-2xs text-ink-faint">
+      {/* Missing in sizes cached by an older version, until they are fetched again. */}
+      {sizes.data?.own && <StorageMeter own={sizes.data.own} />}
+      <p className="mt-6 text-2xs text-ink-faint">
         Files are stored privately on your server, not encrypted. Truly sensitive documents belong
         in the Private Vault.
       </p>
@@ -919,5 +938,33 @@ function EmptyState({
         ? 'This folder is empty.'
         : 'PDFs, images, scans, anything worth keeping. Make folders to sort them, or drop files here.'}
     </Empty>
+  );
+}
+
+/** Your files against your allowance; opens the storage page. */
+function StorageMeter({ own }: { own: FolderSizes['own'] }) {
+  const pct = own.quota ? Math.min(100, (own.bytes / own.quota) * 100) : 0;
+  const full = own.bytes >= own.quota;
+  return (
+    <Link
+      to="/documents/storage"
+      className="group -mx-2 mt-8 block max-w-sm rounded px-2 py-2 hover:bg-surface-2/60"
+    >
+      <span className="flex items-baseline justify-between gap-3 text-xs">
+        <span className="text-ink-muted group-hover:text-ink">Storage</span>
+        <span className={cn('tabular-nums', full ? 'text-bad' : 'text-ink-faint')}>
+          {formatSize(own.bytes)} of {formatSize(own.quota)}
+        </span>
+      </span>
+      <span className="mt-1.5 block h-1 overflow-hidden rounded-full bg-surface-2">
+        <span
+          className={cn(
+            'block h-full rounded-full',
+            full ? 'bg-bad' : pct > 90 ? 'bg-warn' : 'bg-accent-strong',
+          )}
+          style={{ width: `${Math.max(own.bytes ? 1 : 0, pct)}%` }}
+        />
+      </span>
+    </Link>
   );
 }

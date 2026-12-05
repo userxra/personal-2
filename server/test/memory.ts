@@ -631,7 +631,12 @@ export const documentRepo = {
     return [...docs(uid).values()].filter((d) => folderIds.some((f) => inFolder(d, f))).map(clone);
   },
   async listSizes(uid: string) {
-    return [...docs(uid).values()].map((d) => ({ folderId: d.folderId ?? null, size: d.size }));
+    return [...docs(uid).values()].map((d) => ({
+      id: d.id,
+      folderId: d.folderId ?? null,
+      size: d.size,
+      mime: d.mime,
+    }));
   },
   async countInFolders(uid: string, folderIds: string[]) {
     return [...docs(uid).values()].filter((d) => folderIds.some((f) => inFolder(d, f))).length;

@@ -46,6 +46,8 @@ Secrets (JWT secrets, service account key) live only in `server/.env`, the key f
 - Fakes cannot reveal real Firestore problems (indexes, transaction limits, query semantics).
 - UI QA approach used so far: run the API with the data layer redirected to the in-memory fakes and the Vite app on spare ports (e.g. 4100/5273) so the owner's own 4000/5173 servers and real data are untouched, then drive it with a headless browser at ~390px and ~1440px. That tooling lives outside the repo.
 - Login and the general API are rate limited; automated browser runs should sign in once and reuse the session.
+- Storage allowances: tests lower `STORAGE_QUOTAS` (and miniapps' `LIMITS`) themselves and put them back (`server/test/storage.test.ts`, `miniappFiles.test.ts`). The per-user usage cache is cleared before every test in `setup.ts`.
+- A QA server on the fakes is a throwaway vitest file (not committed) that seeds data through the API, publishes apps with `publishForTest` (set `system: true` on the catalog entry for Storage and Settings) and calls `app.listen(4100)`; run Vite with a config that proxies `/api` to it on port 5273. A dev build keeps its query cache across reloads with the same commit, so after changing an API's response shape, clear the site data in the test browser.
 - Miniapps need a review decision before they run: on an empty data set (fakes, a new Firebase project) nothing is in the Store until an admin publishes it in Store → Review. Server tests publish apps with `publishForTest` (`memory3.ts`).
 - In the dev server, open a miniapp by navigating inside the app: loading `/miniapps/<id>` by address returns the app's source file (Vite serves `client/miniapps/` at that path).
 

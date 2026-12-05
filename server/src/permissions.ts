@@ -72,6 +72,27 @@ export const requirePermission =
     next();
   };
 
+// ---------------------------------------------------------------- storage allowances
+
+const GB = 1024 * 1024 * 1024;
+
+/**
+ * How much each role may store, checked by the server on every upload (storageUsageService).
+ * - `documents`: the owner's own files and folders in Documents (managed folders not counted);
+ * - `entries`: all entry attachments together (each entry also has its own limits).
+ * Miniapp files have their own limits (`LIMITS` in miniappFileService), the same for everyone.
+ * The role comes from the verified access token, so nobody can raise their own allowance.
+ */
+export const STORAGE_QUOTAS: Record<Role, { documents: number; entries: number }> = {
+  user: { documents: 1 * GB, entries: 1 * GB },
+  admin: { documents: 1 * GB, entries: 1 * GB },
+  superadmin: { documents: 5 * GB, entries: 5 * GB },
+};
+
+/** The allowances of an actor; an unknown or missing role gets the smallest. */
+export const storageQuota = (actor: { role?: Role | null }) =>
+  STORAGE_QUOTAS[actor.role && isRole(actor.role) ? actor.role : 'user'];
+
 // ---------------------------------------------------------------- managed folders
 
 /**

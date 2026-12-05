@@ -55,4 +55,8 @@ vi.mock('../src/data/statsRepo.js', () => statsRepo);
 vi.mock('../src/data/activityRepo.js', () => activityRepo);
 vi.mock('../src/data/storage.js', () => storage);
 
-beforeEach(() => resetMemory());
+beforeEach(async () => {
+  resetMemory();
+  // Storage use is cached in memory per user; the fakes start empty again.
+  (await import('../src/services/storageUsageService.js')).clearUsageCache();
+});

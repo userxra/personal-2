@@ -36,6 +36,12 @@ export interface MiniappRuntime {
   lookup: (id: string) => MiniappSummary | null;
   /** Goes to a place in the miniapps area (nothing happens in a trial run). */
   go: (to: MiniappPlaceLink) => void;
+  /**
+   * What the site opened the app for, if anything: a short `kind:id` string (Settings gets
+   * `app:<id>` from a long press's "Miniapp info"). Null when it was just opened. Read it once,
+   * for the first screen; it never carries anything private.
+   */
+  opened: string | null;
 }
 
 export const MiniappContext = createContext<MiniappRuntime | null>(null);

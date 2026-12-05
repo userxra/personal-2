@@ -3,6 +3,7 @@ import type {
   CreateFolderRequest,
   DocumentFile,
   DocumentFolder,
+  DocumentStorage,
   FolderSizes,
   FolderUsage,
   LibrarySelection,
@@ -80,6 +81,18 @@ export function useFolderSizes() {
     queryKey: ['documents', 'folder-sizes'],
     queryFn: async () => (await apiFetch<{ sizes: FolderSizes }>('/documents/folders/sizes')).sizes,
     staleTime: 10 * 60_000,
+  });
+}
+
+/**
+ * The storage page: the owner's own files against their allowance, per folder and type, the
+ * largest, and the managed areas. Reads every file's size, like `useFolderSizes`.
+ */
+export function useDocumentStorage() {
+  return useQuery({
+    queryKey: ['documents', 'storage'],
+    queryFn: async () =>
+      (await apiFetch<{ storage: DocumentStorage }>('/documents/storage')).storage,
   });
 }
 

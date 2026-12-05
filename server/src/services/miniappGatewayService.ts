@@ -7,14 +7,13 @@ import type {
   MiniappUsage,
   StorageInfo,
 } from '../../../shared/types.js';
-import * as documents from '../data/documentRepo.js';
-import * as folders from '../data/folderRepo.js';
 import * as repo from '../data/miniappRepo.js';
 import * as users from '../data/userRepo.js';
 import { AppError, notFound } from '../lib/errors.js';
 import type { Ctx } from './context.js';
 import { miniappUsage } from './activityService.js';
 import * as files from './miniappFileService.js';
+import { scanFiles } from './storageUsageService.js';
 import {
   deleteData,
   getData,
@@ -159,25 +158,7 @@ const KINDS: EntryKind[] = ['journal', 'writing', 'note'];
 export async function storageInfo(ctx: Ctx, caller: Caller): Promise<StorageInfo> {
   await allow(ctx, caller, 'system.storage');
   const uid = ctx.userId;
-  const [allFolders, sizes, installed] = await Promise.all([
-    folders.listAll(uid),
-    documents.listSizes(uid),
-    repo.listApps(uid),
-  ]);
-  const byId = new Map(allFolders.map((f) => [f.id, f]));
-  /** The managed key at the top of a folder's chain that decides its area. */
-  const areaOf = (folderId: string | null) => {
-    const seen = new Set<string>();
-    let owner: string | null = null;
-    for (let id = folderId; id && byId.has(id) && !seen.has(id); id = byId.get(id)!.parentId) {
-      seen.add(id);
-      const key = byId.get(id)!.reservedFor;
-      // The nearest owner folder (an entry's or an app's) wins over the containers above it.
-      if (key && !owner && /^(journal|writing|note|miniapps):/.test(key)) owner = key;
-    }
-    return owner;
-  };
-
+  const [{ files: sizes }, installed] = await Promise.all([scanFiles(uid), repo.listApps(uid)]);
   const total = { bytes: 0, files: 0 };
   const area = {
     documents: { bytes: 0, files: 0 },
@@ -189,7 +170,7 @@ export async function storageInfo(ctx: Ctx, caller: Caller): Promise<StorageInfo
   for (const f of sizes) {
     total.bytes += f.size;
     total.files += 1;
-    const key = areaOf(f.folderId);
+    const key = f.owner;
     const appId = files.appOfKey(key);
     const kind = key && !appId ? (key.split(':')[0] as EntryKind) : null;
     const a = appId ? area.miniapps : kind ? area.entries : area.documents;

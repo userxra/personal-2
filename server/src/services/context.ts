@@ -1,10 +1,12 @@
 import type { Request } from 'express';
-import type { ChangedEntity } from '../../../shared/types.js';
+import type { ChangedEntity, Role } from '../../../shared/types.js';
 import { publishToUser } from './eventService.js';
 
 /** Who is acting, passed from routes into services (keeps services free of Express). */
 export interface Ctx {
   userId: string;
+  /** The signed-in user's role (from the verified access token); missing counts as `user`. */
+  role?: Role;
   /** Per-tab id from the X-Client-Id header; echoed in events so tabs skip their own changes. */
   clientId?: string;
   /** The browser's local date (X-Local-Date), for counting actions on the person's own day. */
@@ -31,6 +33,7 @@ export function ctxOf(req: Request): Ctx {
   const header = req.get('x-client-id');
   return {
     userId: req.user!.id,
+    role: req.user!.role,
     clientId: header && /^[\w-]{1,64}$/.test(header) ? header : undefined,
     localDate: plausibleLocalDate(req.get('x-local-date')),
   };
