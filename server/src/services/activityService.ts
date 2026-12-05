@@ -2,6 +2,7 @@ import type {
   ActivityBeat,
   ActivityStats,
   ActionCount,
+  MiniappUsage,
   UsageAction,
   UsageDay,
   UsageRange,
@@ -28,6 +29,7 @@ const SECTION_KEYS: Record<UsageSection, true> = {
   projects: true,
   library: true,
   documents: true,
+  miniapps: true,
   profile: true,
   settings: true,
   other: true,
@@ -61,6 +63,11 @@ const ACTION_KEYS: Record<UsageAction, true> = {
   'moneyIdea.edited': true,
   'link.created': true,
 };
+/** A place in the miniapps area (`MiniappPlace` in shared/types). */
+export const MINIAPP_PLACE =
+  /^(screen|store|wallpaper|review|(store|review):[a-z][a-z0-9-]{1,39}|app:[a-z][a-z0-9-]{1,39}(:[a-z0-9-]{1,40})?)$/;
+export const isMiniappPlace = (p: string) => MINIAPP_PLACE.test(p);
+
 /** Every section time can be recorded for (see `client/src/lib/sections.ts`). */
 export const USAGE_SECTIONS = Object.keys(SECTION_KEYS) as [UsageSection, ...UsageSection[]];
 /** Every action that is counted (see `UsageAction`). */
@@ -232,6 +239,16 @@ export async function recordActivity(
         monthSection.seconds += seconds;
         monthSection.visits += visits;
         meta.sectionsSince = minIso(meta.sectionsSince ?? null, startIso);
+      }
+      if (b.section === 'miniapps' && b.place && isMiniappPlace(b.place)) {
+        const visits = b.placeVisit ? 1 : 0;
+        for (const bucket of [(dayRecord.miniapps ??= {}), (meta.miniapps ??= {})]) {
+          const t = (bucket[b.place] ??= { seconds: 0, visits: 0, lastAt: endIso });
+          t.seconds += seconds;
+          t.visits += visits;
+          t.lastAt = maxIso(t.lastAt, endIso);
+        }
+        meta.miniappsSince = minIso(meta.miniappsSince ?? null, startIso);
       }
 
       dayRecord.seconds += seconds;
@@ -432,6 +449,8 @@ export async function reconcileActivity(ctx: Ctx): Promise<void> {
       // When section time began can't be read from the days exactly; keep it once known.
       sectionsSince: stored?.sectionsSince ?? null,
       actions: {},
+      miniapps: {},
+      miniappsSince: stored?.miniappsSince ?? null,
       firstActiveAt: null,
       lastActiveAt: null,
     };
@@ -443,6 +462,13 @@ export async function reconcileActivity(ctx: Ctx): Promise<void> {
         meta.actions![action] = (meta.actions![action] ?? 0) + ids.length;
       }
       if (d.seconds <= 0) continue;
+      for (const [place, t] of Object.entries(d.miniapps ?? {})) {
+        const total = (meta.miniapps![place] ??= { seconds: 0, visits: 0, lastAt: t.lastAt });
+        total.seconds += t.seconds;
+        total.visits += t.visits;
+        total.lastAt = maxIso(total.lastAt, t.lastAt);
+        meta.miniappsSince = minIso(meta.miniappsSince ?? null, d.firstAt);
+      }
       for (const [section, t] of Object.entries(d.sections ?? {})) {
         const total = (meta.sections![section] ??= { seconds: 0, visits: 0, lastAt: t.lastAt });
         total.seconds += t.seconds;
@@ -464,4 +490,36 @@ export async function reconcileActivity(ctx: Ctx): Promise<void> {
     meta.vaultUsageRemoved = true;
     return { meta, days: changed };
   });
+}
+
+// ---------------------------------------------------------------- miniapps area, in detail
+
+/**
+ * Time in the miniapps area by place (which app, which part of it, the Store...). Not part of
+ * the profile, which shows the area as one section: only a miniapp granted
+ * `system.usage.miniapps` reads this (see miniappGatewayService).
+ */
+export async function miniappUsage(ctx: Ctx, from: string, to: string): Promise<MiniappUsage> {
+  const [meta, days] = await Promise.all([
+    activity.getMeta(ctx.userId),
+    activity.listDays(ctx.userId, from, to),
+  ]);
+  const places = (r: Record<string, { seconds: number; visits: number }> | undefined) =>
+    Object.entries(r ?? {})
+      .filter(([p, t]) => isMiniappPlace(p) && t.seconds > 0)
+      .map(([place, t]) => ({ place, seconds: t.seconds, visits: t.visits }))
+      .sort((a, b) => b.seconds - a.seconds);
+  return {
+    since: meta?.miniappsSince ?? null,
+    totals: Object.entries(meta?.miniapps ?? {})
+      .filter(([p, t]) => isMiniappPlace(p) && t.seconds > 0)
+      .map(([place, t]) => ({ place, seconds: t.seconds, visits: t.visits, lastAt: t.lastAt }))
+      .sort((a, b) => b.seconds - a.seconds),
+    from,
+    to,
+    days: days
+      .filter((d) => d.miniapps && Object.keys(d.miniapps).length)
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .map((d) => ({ date: d.date, places: places(d.miniapps) })),
+  };
 }

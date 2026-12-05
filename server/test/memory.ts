@@ -65,6 +65,7 @@ const stores = {
   pinDevices: new Map<string, Map<string, PinDeviceRecord>>(),
   miniapps: new Map<string, Map<string, MiniappRecord & { hasData: boolean }>>(),
   miniappSettings: new Map<string, Record<string, unknown>>(),
+  miniappCatalog: new Map<string, unknown>(),
 };
 
 export function resetMemory() {
@@ -680,6 +681,10 @@ export const folderRepo = {
   },
   async listChildren(uid: string, parentId: string | null) {
     return [...folderStore(uid).values()].filter((f) => f.parentId === parentId).map(clone);
+  },
+  async findReserved(uid: string, key: string) {
+    const f = [...folderStore(uid).values()].find((x) => x.reservedFor === key);
+    return f ? clone(f) : null;
   },
   async create(uid: string, f: FolderRecord) {
     if (folderStore(uid).has(f.id)) throw new Error('ALREADY_EXISTS');

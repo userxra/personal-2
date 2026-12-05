@@ -8,6 +8,7 @@ import { useToast } from '../../context/ToastContext';
 import { errorMessage } from '../../lib/apiFetch';
 import { useHoldWork } from '../../lib/busy';
 import { cn } from '../../lib/cn';
+import { may } from './access';
 import { enabledApps, useMiniappState, useSetInstall, useSetLayout } from './api';
 import { sumBadges, useBadges, type Badge } from './badges';
 import { CLOCK_ICON } from './builtins';
@@ -16,6 +17,7 @@ import { FolderView } from './FolderView';
 import { iconLookOf } from './iconLooks';
 import { launchFrom } from './launch';
 import {
+  baseKeys,
   CLOCK_KEY,
   dropIntoFolder,
   folderKey,
@@ -68,7 +70,7 @@ export default function MiniappsPage() {
   const tiles = screenTiles(state.data);
   const byKey = new Map(tiles.map((t) => [t.key, t]));
   const visible = tiles.map((t) => t.key);
-  const saved = state.data?.settings.layout ?? null;
+  const saved = baseKeys(state.data);
   const folders: Folders = state.data?.settings.folders ?? {};
   const badges = useBadges(apps);
 
@@ -342,7 +344,11 @@ export default function MiniappsPage() {
         onAdd={addWidget}
         available={[
           ...(byKey.has(CLOCK_KEY) ? [] : [CLOCK_KEY]),
-          ...apps.filter((a) => a.Widget && !byKey.has(widgetKey(a.id))).map((a) => a.id),
+          ...apps
+            .filter(
+              (a) => a.Widget && may(a, state.data, 'app.widget') && !byKey.has(widgetKey(a.id)),
+            )
+            .map((a) => a.id),
         ]}
       />
     </>

@@ -5,6 +5,7 @@ import {
   Ellipsis,
   Eye,
   Code,
+  FilePlus,
   History,
   Info,
   Lock,
@@ -61,6 +62,8 @@ import { LegacyBoxError, useEntryLock } from './EntryLockContext';
 import { lockExisting, openEntry, sealFields, unlockExisting } from './locking';
 import { VersionHistory } from './VersionHistory';
 import { EntryMetadata } from './EntryMetadata';
+import { EntryAttachments, type AttachmentsHandle } from './EntryAttachments';
+import { useAttachments } from './attachmentsApi';
 
 const MarkdownView = lazy(() => import('./MarkdownView'));
 
@@ -538,6 +541,10 @@ function Editor({
     () => readJSON<boolean>('editor:formatbar') ?? false,
   );
   const editorRef = useRef<MarkdownEditorHandle>(null);
+  const attachRef = useRef<AttachmentsHandle>(null);
+  const attached = useAttachments(kind, ed.id);
+  /** Files are being dragged over the page: dropping attaches them to the entry. */
+  const [fileDrag, setFileDrag] = useState(false);
   // Formatted writing (as it reads) unless the owner prefers Markdown, or this text has
   // something the formatted editor can't show.
   const [plainPref, setPlainPref] = useState(() => readJSON<boolean>('editor:plain') === true);
@@ -593,6 +600,16 @@ function Editor({
     return { range, words: h?.textOf(range).trim() ?? '' };
   };
   const pickFileForWords = () => setFilePick(currentSelection());
+  /** "Upload a new file" in the word-link picker: attached to this entry, then linked. */
+  const uploadForWords = async (files: File[]) => {
+    const pick = filePick;
+    setFilePick(null);
+    if (!pick || !attachRef.current) return;
+    const [doc] = await attachRef.current.add(files.slice(0, 1));
+    if (!doc) return;
+    editorRef.current?.linkRange(pick.range, anchorUrl({ type: 'document', id: doc.id }), doc.name);
+    toast({ message: `Linked ${pick.words ? `“${pick.words}”` : 'it'} to ${doc.name}` });
+  };
   const linkWords = (ref: AnchorRef, name: string) => {
     const pick = filePick;
     setFilePick(null);
@@ -661,6 +678,8 @@ function Editor({
       navigate(LIST_PATH[kind], { replace: true });
       return;
     }
+    const files = attached.data?.items.length ?? 0;
+    let deleteFiles = false;
     const ok = await confirm({
       title:
         kind === 'journal'
@@ -668,15 +687,25 @@ function Editor({
           : kind === 'note'
             ? 'Delete this note?'
             : 'Delete this piece of writing?',
-      message: 'It will be gone for good. This cannot be undone.',
+      message:
+        'It will be gone for good. This cannot be undone.' +
+        (files
+          ? ` Its attached ${files === 1 ? 'file stays' : 'files stay'} in Documents unless you tick the box.`
+          : ''),
       confirmLabel: 'Delete',
       danger: true,
+      ...(files > 0 && {
+        option: {
+          label: `Also delete its ${files === 1 ? 'attached file' : `${files} attached files`}`,
+          onChange: (on: boolean) => (deleteFiles = on),
+        },
+      }),
     });
     if (!ok) return;
     ed.forget();
     // Promise, not callbacks: removing the entry's query unmounts this editor.
     await del
-      .mutateAsync(ed.id)
+      .mutateAsync({ id: ed.id, attachments: deleteFiles ? 'delete' : 'keep' })
       .then(() => {
         toast({ message: 'Deleted' });
         navigate(LIST_PATH[kind], { replace: true });
@@ -722,7 +751,25 @@ function Editor({
     return <LockedGate kind={kind} title={ed.fields.title} scope={scopeRef.current} />;
 
   return (
-    <div className={cn('min-h-dvh bg-bg', focusMode && 'fixed inset-0 z-40 overflow-y-auto')}>
+    <div
+      className={cn('min-h-dvh bg-bg', focusMode && 'fixed inset-0 z-40 overflow-y-auto')}
+      // Files dropped anywhere on the entry are attached to it (not put into the text).
+      onDragOverCapture={(e) => {
+        if (focusMode || !e.dataTransfer.types.includes('Files')) return;
+        e.preventDefault();
+        if (!fileDrag) setFileDrag(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFileDrag(false);
+      }}
+      onDropCapture={(e) => {
+        setFileDrag(false);
+        if (focusMode || !e.dataTransfer.files.length) return;
+        e.preventDefault();
+        e.stopPropagation();
+        void attachRef.current?.add([...e.dataTransfer.files]);
+      }}
+    >
       {/* Top bar */}
       <div className="pt-safe sticky top-0 z-20 bg-bg/95 backdrop-blur-[2px]">
         <div className="mx-auto flex h-14 max-w-[52rem] items-center gap-1 px-2 sm:px-4">
@@ -792,6 +839,11 @@ function Editor({
                         label: 'Link words to a file…',
                         icon: <Paperclip />,
                         onSelect: pickFileForWords,
+                      },
+                      {
+                        label: 'Attach files…',
+                        icon: <FilePlus />,
+                        onSelect: () => attachRef.current?.pick(),
                       },
                       ...(unsupported
                         ? []
@@ -1022,11 +1074,22 @@ function Editor({
             }
           />
         )}
+        {!focusMode && (
+          <EntryAttachments
+            ref={attachRef}
+            kind={kind}
+            id={ed.id}
+            ensureId={ed.ensureCreated}
+            locked={locked}
+            highlight={fileDrag}
+            className="mt-14"
+          />
+        )}
         {!focusMode && ed.id && (
           <LinksPanel
             item={{ type: kind, id: ed.id }}
             passages={anchorsIn(ed.fields.body)}
-            className="mt-14"
+            className="mt-10"
           />
         )}
         <WebLinkDialog
@@ -1039,6 +1102,7 @@ function Editor({
           open={!!filePick}
           onClose={() => setFilePick(null)}
           onPick={linkWords}
+          onUpload={(files) => void uploadForWords(files)}
           words={filePick?.words ?? ''}
         />
       </article>

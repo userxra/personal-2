@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MiniappSettings, MiniappState } from '../../../../shared/types';
 import { apiFetch } from '../../lib/apiFetch';
+import { isLive } from './access';
 import { MINIAPPS } from './registry';
 import type { MiniappDefinition } from './sdk/types';
 
@@ -15,8 +16,17 @@ export function useMiniappState(enabled = true) {
   });
 }
 
-/** Enabled apps that exist in this build, in the screen's order. */
+/**
+ * Enabled apps that exist in this build and are in the Store, in the screen's order. An app
+ * waiting for review or taken out of the Store is left out everywhere (screen, folders, Home)
+ * but keeps its place, its install state and its data, so it comes back exactly as it was.
+ */
 export function enabledApps(state: MiniappState | undefined): MiniappDefinition[] {
+  return installedApps(state).filter((m) => isLive(m, state));
+}
+
+/** Every app on this account, in the screen's order, whether or not it is in the Store now. */
+export function installedApps(state: MiniappState | undefined): MiniappDefinition[] {
   if (!state) return [];
   const enabled = MINIAPPS.filter((m) => state.apps[m.id]?.enabled);
   const rank = (id: string) => {

@@ -1,9 +1,10 @@
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { Button } from '../../components/ui/Button';
 import { ErrorNote, Loading } from '../../components/ui/misc';
 import { useToast } from '../../context/ToastContext';
 import { errorMessage } from '../../lib/apiFetch';
+import { isLive, needsReview } from './access';
 import { useMiniappState, useSetInstall } from './api';
 import { STORE_ICON } from './builtins';
 import { MiniappFrame } from './Frame';
@@ -11,11 +12,16 @@ import { MiniappIcon } from './MiniappIcon';
 import { MINIAPPS } from './registry';
 import type { MiniappDefinition } from './sdk/types';
 
-/** Every miniapp there is, in two groups: on the screen, and the rest. Each opens its page. */
+/**
+ * Every miniapp in the Store (approved in Review), in two groups: on the screen, and the rest.
+ * Each opens its page. Reviewers also get a way into Review.
+ */
 export default function StorePage() {
   const state = useMiniappState();
-  const installed = MINIAPPS.filter((m) => state.data?.apps[m.id]?.enabled);
-  const available = MINIAPPS.filter((m) => !state.data?.apps[m.id]?.enabled);
+  const live = MINIAPPS.filter((m) => isLive(m, state.data));
+  const installed = live.filter((m) => state.data?.apps[m.id]?.enabled);
+  const available = live.filter((m) => !state.data?.apps[m.id]?.enabled);
+  const waiting = MINIAPPS.filter((m) => needsReview(m, state.data)).length;
 
   return (
     <MiniappFrame title="Store" icon={<MiniappIcon {...STORE_ICON} size="sm" />}>
@@ -23,10 +29,29 @@ export default function StorePage() {
         <Loading />
       ) : state.isError ? (
         <ErrorNote onRetry={() => void state.refetch()}>{errorMessage(state.error)}</ErrorNote>
-      ) : !MINIAPPS.length ? (
-        <p className="text-sm text-ink-muted">There are no miniapps yet.</p>
       ) : (
         <div className="space-y-10">
+          {state.data?.canReview && (
+            <Link
+              to="/miniapps/review"
+              className="-mx-2 flex items-center gap-3 rounded px-2 py-2 text-sm text-ink hover:bg-surface/70"
+            >
+              <ShieldCheck className="h-4 w-4 text-accent" aria-hidden />
+              <span className="flex-1">
+                Review
+                <span className="ml-2 text-ink-faint">
+                  {waiting ? `${waiting} waiting` : 'Nothing waiting'}
+                </span>
+              </span>
+              <ChevronRight className="h-4 w-4 text-ink-faint" aria-hidden />
+            </Link>
+          )}
+          {!live.length && (
+            <p className="text-sm text-ink-muted">
+              There are no miniapps in the Store yet.
+              {state.data?.canReview && waiting > 0 && ' Apps appear here once you approve them.'}
+            </p>
+          )}
           {available.length > 0 && <Group title="Available" apps={available} installed={false} />}
           {installed.length > 0 && <Group title="On your screen" apps={installed} installed />}
         </div>

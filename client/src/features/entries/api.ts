@@ -154,8 +154,14 @@ export function useDeleteEntry(kind: EntryKind) {
   const invalidate = useInvalidateEntryLists();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => apiFetch(`${ENTRY_API[kind]}/${id}`, { method: 'DELETE' }),
-    onSuccess: (_v, id) => {
+    /** `attachments`: keep the entry's attached files in Documents (default) or delete them. */
+    mutationFn: (v: string | { id: string; attachments: 'keep' | 'delete' }) => {
+      const { id, attachments } = typeof v === 'string' ? { id: v, attachments: 'keep' } : v;
+      return apiFetch(`${ENTRY_API[kind]}/${id}`, { method: 'DELETE', query: { attachments } });
+    },
+    onSuccess: (_v, v) => {
+      const id = typeof v === 'string' ? v : v.id;
+      void qc.invalidateQueries({ queryKey: ['documents'] });
       qc.removeQueries({ queryKey: keys.entry(kind, id) });
       invalidate(kind);
     },

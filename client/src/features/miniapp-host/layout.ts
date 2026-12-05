@@ -1,5 +1,6 @@
 import type { MiniappFolder, MiniappState } from '../../../../shared/types';
-import { enabledApps } from './api';
+import { may } from './access';
+import { enabledApps, installedApps } from './api';
 import { miniappById } from './registry';
 import type { MiniappDefinition } from './sdk/types';
 
@@ -27,10 +28,10 @@ export const folderKey = (id: string) => `folder:${id}`;
 export const isIcon = (t: Tile): t is IconTile => t.kind === 'app' || t.kind === 'builtin';
 
 /** Before anything is arranged: the clock, each app's widget, then the icons. */
-function defaultKeys(apps: MiniappDefinition[]): string[] {
+function defaultKeys(apps: MiniappDefinition[], hasWidget: (a: MiniappDefinition) => boolean) {
   return [
     CLOCK_KEY,
-    ...apps.filter((a) => a.Widget).map((a) => widgetKey(a.id)),
+    ...apps.filter(hasWidget).map((a) => widgetKey(a.id)),
     ...apps.map((a) => a.id),
     'store',
     'wallpaper',
@@ -43,7 +44,12 @@ function iconOf(key: string, enabled: Set<string>): IconTile | null {
   return app && enabled.has(key) ? { key, kind: 'app', app } : null;
 }
 
-function tileOf(key: string, enabled: Set<string>, folders: Folders): Tile | null {
+function tileOf(
+  key: string,
+  enabled: Set<string>,
+  folders: Folders,
+  widgets: Set<string>,
+): Tile | null {
   if (key === CLOCK_KEY) return { key: CLOCK_KEY, kind: 'clock' };
   if (key.startsWith('folder:')) {
     const id = key.slice(7);
@@ -54,7 +60,7 @@ function tileOf(key: string, enabled: Set<string>, folders: Folders): Tile | nul
   }
   if (key.startsWith('widget:')) {
     const app = miniappById(key.slice(7));
-    return app?.Widget && enabled.has(app.id) ? { key, kind: 'widget', app } : null;
+    return app && widgets.has(app.id) ? { key, kind: 'widget', app } : null;
   }
   // Apps no longer on the screen (or not in this build) are skipped, and keep their place.
   return iconOf(key, enabled);
@@ -67,8 +73,11 @@ function tileOf(key: string, enabled: Set<string>, folders: Folders): Tile | nul
 export function screenTiles(state: MiniappState | undefined): Tile[] {
   const apps = enabledApps(state);
   const enabled = new Set(apps.map((a) => a.id));
+  // A widget shows only for an app granted `app.widget`.
+  const hasWidget = (a: MiniappDefinition) => !!a.Widget && may(a, state, 'app.widget');
+  const widgets = new Set(apps.filter(hasWidget).map((a) => a.id));
   const folders = state?.settings.folders ?? {};
-  const keys = state?.settings.layout ?? defaultKeys(apps);
+  const keys = state?.settings.layout ?? defaultKeys(apps, hasWidget);
   // An icon in a folder on the screen is shown only there, wherever else its key appears.
   const seen = new Set<string>(
     keys.flatMap((k) => (k.startsWith('folder:') ? (folders[k.slice(7)]?.apps ?? []) : [])),
@@ -77,7 +86,7 @@ export function screenTiles(state: MiniappState | undefined): Tile[] {
   const add = (k: string) => {
     if (seen.has(k)) return;
     seen.add(k);
-    const t = tileOf(k, enabled, folders);
+    const t = tileOf(k, enabled, folders, widgets);
     if (t) tiles.push(t);
   };
   keys.forEach(add);
@@ -85,6 +94,15 @@ export function screenTiles(state: MiniappState | undefined): Tile[] {
   add('store');
   add('wallpaper');
   return tiles;
+}
+
+/**
+ * The arrangement changes are made against: the saved one, or (never arranged yet) the default
+ * one counting every app on the account, so apps out of the Store for now keep a place too.
+ */
+export function baseKeys(state: MiniappState | undefined): string[] | null {
+  if (!state) return null;
+  return state.settings.layout ?? defaultKeys(installedApps(state), (a) => !!a.Widget);
 }
 
 /**

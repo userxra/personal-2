@@ -428,8 +428,8 @@ export function DocumentsView() {
         { label: 'Open', icon: <FolderOpen />, onSelect: () => goFolder(e.folder.id) },
         { label: 'Details & links', icon: <Info />, onSelect: () => setDetails(e.folder) },
         { label: 'Metadata', icon: <FileText />, onSelect: () => setMetaFor(e) },
-        rename,
-        moveItem,
+        // Folders kept for entries' attachments take their name and place from the entry.
+        ...(e.folder.reservedFor ? [] : [rename, moveItem]),
         ...(showLocation
           ? [
               {

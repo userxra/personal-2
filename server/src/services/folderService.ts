@@ -15,6 +15,7 @@ import { buildSearchTerms, fold, matchesAll } from '../lib/text.js';
 import { notifyChange, type Ctx } from './context.js';
 import { removeStoredDocument, requireFolderOrRoot } from './documentService.js';
 import { ensureLibraryMigrated } from './libraryMigration.js';
+import { folderChangeAllowed } from '../permissions.js';
 import { recordAction } from './activityService.js';
 
 /** Deep enough for any real archive, shallow enough that walking up a path stays cheap. */
@@ -26,7 +27,17 @@ const toFolder = (r: folders.FolderRecord): DocumentFolder => ({
   parentId: r.parentId,
   createdAt: r.createdAt,
   updatedAt: r.updatedAt,
+  reservedFor: r.reservedFor ?? null,
 });
+
+export { toFolder };
+
+const reservedRefusal = () =>
+  new AppError(
+    409,
+    'FOLDER_RESERVED',
+    'This folder belongs to an entry: it takes its name and place from the entry',
+  );
 
 export function cleanFolderName(name: string): string {
   const cleaned = [...name]
@@ -125,7 +136,14 @@ export async function createFolder(ctx: Ctx, input: CreateFolderRequest): Promis
     throw nameTaken(name);
   }
   const now = new Date().toISOString();
-  const record = { id: folders.newId(uid), name, parentId, createdAt: now, updatedAt: now };
+  const record = {
+    id: folders.newId(uid),
+    name,
+    parentId,
+    createdAt: now,
+    updatedAt: now,
+    reservedFor: null,
+  };
   await folders.create(uid, record);
   notifyChange(ctx, 'document');
   await recordAction(ctx, 'folder.created', record.id);
@@ -140,6 +158,13 @@ export async function updateFolder(
 ): Promise<DocumentFolder> {
   const uid = ctx.userId;
   const current = await requireFolder(uid, id);
+  const renaming = input.name !== undefined && cleanFolderName(input.name) !== current.name;
+  const moving = input.parentId !== undefined && input.parentId !== current.parentId;
+  if (
+    (renaming && !folderChangeAllowed(current, 'rename')) ||
+    (moving && !folderChangeAllowed(current, 'move'))
+  )
+    throw reservedRefusal();
   if (input.parentId !== undefined && input.parentId !== current.parentId) {
     await moveItems(ctx, { fileIds: [], folderIds: [id], targetId: input.parentId });
   }
@@ -183,6 +208,7 @@ export async function moveItems(
     const moving = [...new Set(input.folderIds)]
       .map((fid) => byId.get(fid))
       .filter((f): f is folders.FolderRecord => !!f && f.parentId !== targetId);
+    if (moving.some((f) => !folderChangeAllowed(f, 'move'))) throw reservedRefusal();
     if (moving.some((f) => targetPath.includes(f.id))) {
       throw invalidMove('A folder can’t be moved into itself or one of its own folders');
     }
@@ -254,7 +280,7 @@ export async function folderSizes(ctx: Ctx): Promise<FolderSizes> {
 }
 
 /** "Item (2)", "Item (3)"… until the name is free among `taken`. */
-function freeName(name: string, taken: string[]): string {
+export function freeName(name: string, taken: string[]): string {
   if (!taken.some((t) => sameName(t, name))) return name;
   for (let n = 2; ; n++) {
     const candidate = `${name.slice(0, 94)} (${n})`;

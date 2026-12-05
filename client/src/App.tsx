@@ -35,6 +35,8 @@ const pages = {
   MiniappStoreAppPage: () => import('./features/miniapp-host/StoreAppPage'),
   MiniappWallpaperPage: () => import('./features/miniapp-host/WallpaperPage'),
   MiniappScreen: () => import('./features/miniapp-host/MiniappScreen'),
+  MiniappReviewPage: () => import('./features/miniapp-host/review/ReviewListPage'),
+  MiniappReviewAppPage: () => import('./features/miniapp-host/review/ReviewAppPage'),
 };
 const preloadPages = () => {
   Object.values(pages).forEach((load) => void load().catch(() => {}));
@@ -64,6 +66,8 @@ const MiniappStorePage = lazy(pages.MiniappStorePage);
 const MiniappStoreAppPage = lazy(pages.MiniappStoreAppPage);
 const MiniappWallpaperPage = lazy(pages.MiniappWallpaperPage);
 const MiniappScreen = lazy(pages.MiniappScreen);
+const MiniappReviewPage = lazy(pages.MiniappReviewPage);
+const MiniappReviewAppPage = lazy(pages.MiniappReviewAppPage);
 
 function RequireUser() {
   const { user, isLoading, expectUser } = useAuth();
@@ -141,6 +145,8 @@ export default function App() {
             <Route path="miniapps/store" element={<MiniappStorePage />} />
             <Route path="miniapps/store/:appId" element={<MiniappStoreAppPage />} />
             <Route path="miniapps/wallpaper" element={<MiniappWallpaperPage />} />
+            <Route path="miniapps/review" element={<MiniappReviewPage />} />
+            <Route path="miniapps/review/:appId" element={<MiniappReviewAppPage />} />
             <Route path="miniapps/:appId" element={<MiniappScreen />} />
             <Route path="profile" element={<ProfilePage />} />
             <Route path="settings" element={<SettingsPage />} />

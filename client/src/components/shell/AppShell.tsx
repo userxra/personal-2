@@ -6,6 +6,7 @@ import { useUI } from '../../context/UIContext';
 import { Skeleton, SkeletonText, skeletonWidth } from '../ui/Skeleton';
 import { Page } from './PageHeader';
 import { CaptureDialog } from '../../features/capture/CaptureDialog';
+import { useMiniappPlace } from '../../features/miniapp-host/place';
 import { useActivityTracking } from '../../features/profile/activityTracker';
 import { SearchDialog } from '../../features/search/SearchDialog';
 import { TaskDetailHost } from '../../features/tasks/TaskDetail';
@@ -81,8 +82,11 @@ export function AppShell({ preload }: { preload?: () => void }) {
 
   useRealtime(true);
   // Time is recorded for the section on screen (`lib/sections.ts`), encrypted entries included.
-  const section = sectionOf(useLocation().pathname);
-  useActivityTracking(user?.id, section);
+  const { pathname } = useLocation();
+  const section = sectionOf(pathname);
+  // In the miniapps area, also where in it (the profile shows only the section).
+  const place = useMiniappPlace(pathname);
+  useActivityTracking(user?.id, section, section === 'miniapps' ? place : null);
 
   useKeydown((e) => {
     if (e.defaultPrevented) return;

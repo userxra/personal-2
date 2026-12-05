@@ -14,7 +14,7 @@ shared/   types.d.ts only (API types), imported by relative path from both apps
 
 - Browser talks only to `/api` (Vite proxy in dev, Netlify rewrite in prod). **Firebase is reached from `server/` only.**
 - Server layering: `routes/` (zod validation, no logic) → `services/` (business logic, no Express types) → `data/` (Firestore/Storage only). Authorization lives only in `server/src/permissions.ts`.
-- Miniapps: small optional apps in `client/miniapps/<id>/` (More → Miniapps, Store, Home widgets), separate from the site's code and built only on the toolkit `@miniapp/sdk`. **To create one, follow `client/miniapps/README.md`; do not change `client/src` or the server for it.**
+- Miniapps: small optional apps in `client/miniapps/<id>/` (More → Miniapps, Store, Home widgets), separate from the site's code and built only on the toolkit `@miniapp/sdk`. **To create one, follow `client/miniapps/README.md`; do not change `client/src` or the server for it.** An app runs only with the permissions the owner grants in Store → Review (`MINIAPP_PERMISSIONS` in `server/src/permissions.ts`).
 - Client: `features/<name>/` per area, `components/ui` + `components/shell` shared, `lib/apiFetch.ts` is the only way to call the API, server state in TanStack Query (keys in `lib/keys.ts`), small global state in React Context.
 - Realtime: Server-Sent Events (`/api/events`), tabs ignore their own echoes via `X-Client-Id`.
 - Hosting: backend on Render (`render.yaml`), frontend on Netlify (`netlify.toml`, proxies `/api/*` to Render).
@@ -40,7 +40,7 @@ Run typecheck + lint + test after any change; run build before calling something
 
 ## Rules that must survive any change
 
-- **Firestore:** all data under `users/{uid}/…`; queries are single-field only, so **no composite indexes**; keep reads low (running totals in `meta/*` updated in the same transaction, `select()` to skip bodies). Search is `searchTerms` + `array-contains`.
+- **Firestore:** all data under `users/{uid}/…` (one exception: the global `miniappCatalog`, review decisions for miniapps, see `docs/DECISIONS.md` 33); queries are single-field only, so **no composite indexes**; keep reads low (running totals in `meta/*` updated in the same transaction, `select()` to skip bodies). Search is `searchTerms` + `array-contains`.
 - **Auth:** bcryptjs, short-lived JWT access token + single-use rotated refresh token, both httpOnly cookies. Every route validates input with zod and uses `authenticate` + `requirePermission`.
 - **Vault is end-to-end encrypted in the browser** (`client/src/lib/vaultCrypto.ts`). Never log, index, search server-side, or send vault plaintext anywhere. Details in `docs/DECISIONS.md`.
 - **Money:** amounts are integer minor units per currency, never converted. Idea estimates are not real money.

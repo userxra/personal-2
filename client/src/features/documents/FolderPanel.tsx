@@ -3,12 +3,14 @@ import { ChevronLeft, FolderInput, FolderOpen, Pencil, X } from 'lucide-react';
 import type { DocumentFolder } from '../../../../shared/types';
 import { Button, IconButton } from '../../components/ui/Button';
 import { Dialog } from '../../components/ui/Dialog';
+import { Link } from 'react-router-dom';
 import { formatAgo } from '../../lib/dates';
+import { hrefFor } from '../../lib/routes';
 import { LinksPanel } from '../links/LinksPanel';
 import { folderUsage, formatSize, useFolderSizes } from './api';
 import { usageLabel } from './DeleteFolderDialog';
 import { FolderGlyph } from './FileIcons';
-import { locationLabel, type FolderTree } from './folderTree';
+import { entryOfFolder, locationLabel, type FolderTree } from './folderTree';
 
 /** Side panel for one folder: where it is, what's in it, and what it is linked to. */
 export function FolderPanel({
@@ -72,6 +74,7 @@ function Body({
   });
   const sizes = useFolderSizes();
   const current = tree.byId.get(folder.id) ?? folder;
+  const entry = entryOfFolder(current);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -83,12 +86,16 @@ function Body({
           <FolderGlyph className="h-4 w-4" />
           <span className="truncate text-sm text-ink">{current.name}</span>
         </span>
-        <IconButton label="Rename folder" onClick={() => onRename(current)}>
-          <Pencil className="h-4 w-4" />
-        </IconButton>
-        <IconButton label="Move folder" onClick={() => onMove(current)}>
-          <FolderInput className="h-4 w-4" />
-        </IconButton>
+        {!current.reservedFor && (
+          <>
+            <IconButton label="Rename folder" onClick={() => onRename(current)}>
+              <Pencil className="h-4 w-4" />
+            </IconButton>
+            <IconButton label="Move folder" onClick={() => onMove(current)}>
+              <FolderInput className="h-4 w-4" />
+            </IconButton>
+          </>
+        )}
         <IconButton label="Close" onClick={onClose} className="hidden sm:inline-flex">
           <X className="h-4 w-4" />
         </IconButton>
@@ -99,6 +106,23 @@ function Body({
             <dt className="text-[0.8125rem] text-ink-faint">Location</dt>
             <dd className="mt-0.5 text-ink">{locationLabel(tree, current.parentId)}</dd>
           </div>
+          {current.reservedFor && (
+            <div>
+              <dt className="text-[0.8125rem] text-ink-faint">Kept for</dt>
+              <dd className="mt-0.5 text-ink">
+                {entry ? (
+                  <Link to={hrefFor(entry.type, entry.id)} className="text-accent hover:underline">
+                    Open the entry
+                  </Link>
+                ) : (
+                  'Files attached to entries'
+                )}
+                <span className="mt-0.5 block text-2xs text-ink-faint">
+                  Named and placed by the entry, so it can&apos;t be renamed or moved here.
+                </span>
+              </dd>
+            </div>
+          )}
           <div>
             <dt className="text-[0.8125rem] text-ink-faint">Contains</dt>
             <dd className="mt-0.5 text-ink">

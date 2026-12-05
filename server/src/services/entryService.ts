@@ -25,6 +25,7 @@ import { anchorKeys } from '../lib/anchors.js';
 import { syncTextLinks } from './linkService.js';
 import { notifyChange, type Ctx } from './context.js';
 import { textStatsOf } from './textStats.js';
+import * as attachments from './entryAttachmentService.js';
 import { recordAction } from './activityService.js';
 
 const journalSortKey = (date: string, createdAt: string, id: string) =>
@@ -290,8 +291,10 @@ async function updateEntryWith(
   contentChange = true,
 ): Promise<EntryMeta> {
   let bodyBefore: string | null = null;
+  let titleBefore: string | null = null;
   const withBefore = (current: entries.EntryRecord) => {
     bodyBefore = linkTextOf(current);
+    titleBefore = current.title;
     return makeInput(current);
   };
   const result = await entries.update(
@@ -381,6 +384,9 @@ async function updateEntryWith(
     });
   }
   notifyChange(ctx, kind, id);
+  // Its attachments' folder is named after it.
+  if (titleBefore !== null && result.record.title !== titleBefore)
+    await attachments.followTitle(ctx, kind, id, result.record.title);
   // Linked words added or removed: keep the entry's links to those files in step.
   const before = anchorKeys(bodyBefore ?? '');
   const after = anchorKeys(linkTextOf(result.record));
@@ -395,9 +401,16 @@ async function updateEntryWith(
   return toMeta(kind, result.record);
 }
 
-export async function deleteEntry(ctx: Ctx, kind: EntryKind, id: string): Promise<void> {
+/** `attachments`: keep the files it holds in Documents (default) or delete them with it. */
+export async function deleteEntry(
+  ctx: Ctx,
+  kind: EntryKind,
+  id: string,
+  keepOrDelete: 'keep' | 'delete' = 'keep',
+): Promise<void> {
   if (!(await entries.remove(ctx.userId, kind, id))) throw notFound('This entry no longer exists');
   await Promise.all([
+    attachments.releaseForDeletedEntry(ctx, kind, id, keepOrDelete),
     links.removeAllFor(ctx.userId, `${kind}:${id}`),
     versions.removeAllFor(ctx.userId, id),
   ]);

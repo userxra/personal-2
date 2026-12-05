@@ -2,15 +2,25 @@ import { Router } from 'express';
 import { z } from 'zod';
 import type { EntryKind } from '../../../shared/types.js';
 import { asyncHandler } from '../lib/asyncHandler.js';
+import { badRequest } from '../lib/errors.js';
 import { authenticate } from '../middleware/auth.js';
+import { createLimiter } from '../middleware/rateLimit.js';
+import { documentUpload } from '../middleware/upload.js';
 import { validate } from '../middleware/validate.js';
 import { requirePermission } from '../permissions.js';
 import { ctxOf } from '../services/context.js';
+import * as attachments from '../services/entryAttachmentService.js';
 import * as entryService from '../services/entryService.js';
 import * as versionService from '../services/versionService.js';
 import { idParams, localDate, tagList } from './schemas.js';
 
 const MAX_BODY = 200_000;
+const deleteQuery = z.object({ attachments: z.enum(['keep', 'delete']).optional() });
+const attachmentLimiter = createLimiter({
+  name: 'entry-attachment',
+  windowMs: 60 * 60 * 1000,
+  max: 200,
+});
 /** Base64 AES-GCM of a body up to MAX_BODY (JSON with tags), with room to spare. */
 const sealedBox = z.object({
   iv: z.string().min(16).max(32),
@@ -291,11 +301,52 @@ function entryRoutes(kind: EntryKind) {
     );
   }
 
-  router.delete(
-    '/:id',
+  // ---------------------------------------------------------------- attachments
+  // Files uploaded into the entry, kept in its own folder in Documents
+  // (Entries / <kind> / <title>). Only that folder's files are reachable from here.
+
+  router.get(
+    '/:id/attachments',
     validate({ params: idParams }),
     asyncHandler(async (req, res) => {
-      await entryService.deleteEntry(ctxOf(req), kind, req.params.id!);
+      res.json(await attachments.listAttachments(ctxOf(req), kind, req.params.id!));
+    }),
+  );
+
+  /** multipart/form-data: one file in the field `file`. */
+  router.post(
+    '/:id/attachments',
+    attachmentLimiter,
+    documentUpload,
+    validate({ params: idParams }),
+    asyncHandler(async (req, res) => {
+      if (!req.file) throw badRequest('Choose a file to attach');
+      // multer decodes the filename as latin1; browsers send UTF-8.
+      const originalname = Buffer.from(req.file.originalname, 'latin1').toString('utf8');
+      const document = await attachments.attachFile(ctxOf(req), kind, req.params.id!, {
+        ...req.file,
+        originalname,
+      });
+      res.status(201).json({ document });
+    }),
+  );
+
+  router.delete(
+    '/:id/attachments/:fileId',
+    validate({ params: idParams.extend({ fileId: idParams.shape.id }) }),
+    asyncHandler(async (req, res) => {
+      await attachments.deleteAttachment(ctxOf(req), kind, req.params.id!, req.params.fileId!);
+      res.status(204).end();
+    }),
+  );
+
+  /** `attachments=delete` deletes its files too; by default they stay in Documents. */
+  router.delete(
+    '/:id',
+    validate({ params: idParams, query: deleteQuery }),
+    asyncHandler(async (req, res) => {
+      const { attachments: files } = req.query as z.infer<typeof deleteQuery>;
+      await entryService.deleteEntry(ctxOf(req), kind, req.params.id!, files ?? 'keep');
       res.status(204).end();
     }),
   );

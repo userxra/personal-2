@@ -7,6 +7,12 @@ export interface FolderRecord {
   parentId: string | null;
   createdAt: string;
   updatedAt: string;
+  /**
+   * Set on folders the app manages for something else: `entries` (the top "Entries" folder),
+   * `entries:<kind>` (Journal, Writing, Ideas inside it) and `<kind>:<entry id>` (one entry's
+   * attachments). Null (or missing) for folders made by hand. See entryAttachmentService.
+   */
+  reservedFor?: string | null;
 }
 
 const userDoc = (uid: string) => db().collection('users').doc(uid);
@@ -21,6 +27,7 @@ const toRecord = (id: string, d: FirebaseFirestore.DocumentData): FolderRecord =
   parentId: d.parentId ?? null,
   createdAt: d.createdAt,
   updatedAt: d.updatedAt,
+  reservedFor: d.reservedFor ?? null,
 });
 
 export const newId = (uid: string) => col(uid).doc().id;
@@ -40,6 +47,13 @@ export async function getMany(uid: string, ids: string[]) {
 export async function listAll(uid: string): Promise<FolderRecord[]> {
   const snap = await col(uid).limit(5000).get();
   return snap.docs.map((d) => toRecord(d.id, d.data()));
+}
+
+/** The folder reserved for `key` (single-field equality query, no composite index). */
+export async function findReserved(uid: string, key: string): Promise<FolderRecord | null> {
+  const snap = await col(uid).where('reservedFor', '==', key).limit(1).get();
+  const d = snap.docs[0];
+  return d ? toRecord(d.id, d.data()) : null;
 }
 
 export async function listChildren(uid: string, parentId: string | null): Promise<FolderRecord[]> {
