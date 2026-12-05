@@ -20,6 +20,7 @@ const pages = {
   LibraryPage: () => import('./features/library/LibraryPage'),
   BookPage: () => import('./features/library/BookPage'),
   DocumentsPage: () => import('./features/documents/DocumentsPage'),
+  DocumentsStoragePage: () => import('./features/documents/StoragePage'),
   MoneyPage: () => import('./features/money/MoneyPage'),
   ExpensesPage: () => import('./features/money/ExpensesPage'),
   MoneyIdeasPage: () => import('./features/money/MoneyIdeasPage'),
@@ -51,6 +52,7 @@ const ProjectPage = lazy(pages.ProjectPage);
 const LibraryPage = lazy(pages.LibraryPage);
 const BookPage = lazy(pages.BookPage);
 const DocumentsPage = lazy(pages.DocumentsPage);
+const DocumentsStoragePage = lazy(pages.DocumentsStoragePage);
 const MoneyPage = lazy(pages.MoneyPage);
 const ExpensesPage = lazy(pages.ExpensesPage);
 const MoneyIdeasPage = lazy(pages.MoneyIdeasPage);
@@ -137,6 +139,7 @@ export default function App() {
             <Route path="library/books/:id" element={<BookPage />} />
 
             <Route path="documents" element={<DocumentsPage />} />
+            <Route path="documents/storage" element={<DocumentsStoragePage />} />
             <Route path="library/documents" element={<MovedToDocuments />} />
 
             <Route path="vault" element={<VaultPage />} />

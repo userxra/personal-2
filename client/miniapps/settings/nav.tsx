@@ -6,6 +6,7 @@ import { cn, type Glyph, type MiniappListItem, type Reach, type StorageInfo } fr
 export type Page =
   | { kind: 'apps' }
   | { kind: 'app'; id: string }
+  | { kind: 'appData'; id: string }
   | { kind: 'storage' }
   | { kind: 'permissions' }
   | { kind: 'about' };

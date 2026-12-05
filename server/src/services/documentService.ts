@@ -11,6 +11,7 @@ import { notifyChange, type Ctx } from './context.js';
 import { isImage, processDocumentImage } from './imageService.js';
 import { documentTerms as terms, ensureLibraryMigrated } from './libraryMigration.js';
 import { recordAction } from './activityService.js';
+import { forgetUsage, reserveUpload } from './storageUsageService.js';
 
 /**
  * Shown inline in the browser. Everything else (including SVG and HTML) is download-only.
@@ -108,14 +109,35 @@ export function requireFileChange(
 export async function uploadDocument(
   ctx: Ctx,
   file: { buffer: Buffer; originalname: string; mimetype: string },
-  /** `managed`: an entry or miniapp storing into its own managed folder. */
-  opts: { folderId?: string | null; managed?: boolean },
+  /**
+   * `managed`: an entry or miniapp storing into its own managed folder. `quota`: the allowance
+   * the upload counts against (`documents` unless managed; entries pass `entries`; miniapps
+   * none, they have their own limits).
+   */
+  opts: { folderId?: string | null; managed?: boolean; quota?: 'entries' },
 ): Promise<DocumentFile> {
   const folderId = opts.folderId || null;
   // Checked before anything is stored, so a bad target never leaves orphaned bytes.
   const folder = await requireFolderOrRoot(ctx.userId, folderId);
   if (!opts.managed) requireAddInto(folder);
+  const area = opts.managed ? opts.quota : 'documents';
+  const settle = area ? await reserveUpload(ctx, area, file.buffer.length) : null;
+  let stored = 0;
+  try {
+    const doc = await storeDocument(ctx, file, folderId);
+    stored = doc.size;
+    return doc;
+  } finally {
+    // The room held for it becomes what was stored (images shrink), or nothing on failure.
+    settle?.(stored);
+  }
+}
 
+async function storeDocument(
+  ctx: Ctx,
+  file: { buffer: Buffer; originalname: string; mimetype: string },
+  folderId: string | null,
+): Promise<DocumentFile> {
   const id = documents.newId(ctx.userId);
   const dir = `users/${ctx.userId}/documents/${id}`;
   let data = file.buffer;
@@ -260,6 +282,7 @@ export async function updateDocument(
 export async function removeStoredDocument(uid: string, id: string): Promise<boolean> {
   const removed = await documents.remove(uid, id);
   if (!removed) return false;
+  forgetUsage(uid);
   await Promise.all([
     storage.deleteFile(removed.storagePath),
     removed.thumbPath ? storage.deleteFile(removed.thumbPath) : null,

@@ -10,6 +10,7 @@ import { requirePermission } from '../permissions.js';
 import { ctxOf } from '../services/context.js';
 import * as documentService from '../services/documentService.js';
 import * as folderService from '../services/folderService.js';
+import * as storageUsageService from '../services/storageUsageService.js';
 import { idParams, tagList } from './schemas.js';
 import { parseRange, sendStoredFile } from './sendFile.js';
 
@@ -92,6 +93,17 @@ documentRoutes.post(
   validate({ body: createFolderBody }),
   asyncHandler(async (req, res) => {
     res.status(201).json({ folder: await folderService.createFolder(ctxOf(req), req.body) });
+  }),
+);
+
+/**
+ * The storage page: the owner's own files against their allowance, per folder, per type, the
+ * largest ones, and the managed areas (entry attachments, miniapps) with their own limits.
+ */
+documentRoutes.get(
+  '/storage',
+  asyncHandler(async (req, res) => {
+    res.json({ storage: await storageUsageService.documentStorage(ctxOf(req)) });
   }),
 );
 

@@ -468,11 +468,42 @@ export interface MoveItemsRequest extends LibrarySelection {
 }
 
 /** Stored bytes and files per folder, counted through every level below it. */
+/** What files are, for the storage page. */
+export type StorageFileType =
+  'images' | 'videos' | 'audio' | 'pdf' | 'office' | 'text' | 'archives' | 'other';
+
+/** Bytes and files against an allowance. */
+export interface StorageAllowance {
+  bytes: number;
+  files: number;
+  quota: number;
+}
+
+/** GET /api/documents/storage: what the owner's own files take up, and where. */
+export interface DocumentStorage {
+  /** The owner's own files (managed folders not counted), against the role's allowance. */
+  documents: StorageAllowance;
+  /** Entry attachments together, against their own allowance. */
+  entries: StorageAllowance;
+  /** Miniapps' files together, against the all-apps limit. */
+  miniapps: StorageAllowance;
+  /** Own files at the top level, in no folder. */
+  topLevel: { bytes: number; files: number };
+  /** Own files per folder, through every level, keyed by folder id (managed folders absent). */
+  folders: Record<string, { bytes: number; files: number }>;
+  /** Own files by type, largest types not sorted (the client sorts). */
+  types: { type: StorageFileType; bytes: number; files: number }[];
+  /** Up to 25 of the largest own files, largest first. */
+  largest: DocumentFile[];
+}
+
 export interface FolderSizes {
   /** Keyed by folder id; folders with nothing inside are absent. */
   folders: Record<string, { bytes: number; files: number }>;
   /** All documents. */
   total: { bytes: number; files: number };
+  /** The owner's own files (managed folders left out), against their allowance. */
+  own: StorageAllowance;
 }
 
 /** What sits inside some folders, counted through every level below them. */

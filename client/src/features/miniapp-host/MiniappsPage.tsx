@@ -1,9 +1,10 @@
-import { Minus, Plus } from 'lucide-react';
+import { Info, LayoutGrid, Minus, MinusCircle, Plus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import type { KeyboardEvent, MouseEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { PAGE_FRAME } from '../../components/shell/PageHeader';
 import { Dialog } from '../../components/ui/Dialog';
+import { PointMenu, type MenuItem } from '../../components/ui/Menu';
 import { useToast } from '../../context/ToastContext';
 import { errorMessage } from '../../lib/apiFetch';
 import { useHoldWork } from '../../lib/busy';
@@ -63,6 +64,8 @@ export default function MiniappsPage() {
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
   const [open, setOpen] = useState<{ id: string; origin: DOMRect | null } | null>(null);
+  /** The menu of a held app icon or widget. */
+  const [menu, setMenu] = useState<{ key: string; at: { x: number; y: number } } | null>(null);
   // While arranging, pulling down moves tiles; it never refreshes the page.
   useHoldWork(editing);
 
@@ -101,6 +104,14 @@ export default function MiniappsPage() {
       // Both icons leave the top level (they're in the folder now), not kept as hidden.
       save(r.keys, t.startsWith('folder:') ? [d] : [d, t], r.folders);
     },
+    // Holding an app or its widget still shows its menu; moving on picks it up as before.
+    onHold: (key, rect) => {
+      const t = byKey.get(key);
+      if (t?.kind !== 'app' && t?.kind !== 'widget') return false;
+      setMenu({ key, at: { x: rect.left, y: rect.bottom + 6 } });
+      return true;
+    },
+    onHoldMove: () => setMenu(null),
   });
 
   useEffect(() => {
@@ -169,6 +180,42 @@ export default function MiniappsPage() {
     (to: string, iconEl: HTMLElement | null) => launchFrom(iconEl, () => navigate(to)),
     [navigate],
   );
+
+  /** Settings' page about an app, as a phone's "App info"; its Store page without Settings. */
+  const infoPath = (id: string) =>
+    apps.some((a) => a.id === 'settings')
+      ? `/miniapps/settings?open=app:${id}`
+      : `/miniapps/store/${id}`;
+  const menuTile = menu ? byKey.get(menu.key) : undefined;
+  const menuItems: MenuItem[] =
+    menuTile?.kind === 'app' || menuTile?.kind === 'widget'
+      ? [
+          {
+            label: 'Miniapp info',
+            icon: <Info />,
+            onSelect: () => navigate(infoPath(menuTile.app.id)),
+          },
+          { label: 'Edit screen', icon: <LayoutGrid />, onSelect: () => setEditing(true) },
+          ...(menuTile.kind === 'widget'
+            ? [
+                {
+                  label: 'Remove widget',
+                  icon: <MinusCircle />,
+                  onSelect: () => removeWidget(menuTile.key),
+                },
+              ]
+            : menuTile.app.system
+              ? []
+              : [
+                  {
+                    label: 'Remove from screen',
+                    icon: <MinusCircle />,
+                    danger: true,
+                    onSelect: () => removeApp(menuTile),
+                  },
+                ]),
+        ]
+      : [];
 
   const tileProps = (t: Tile, i: number) => ({
     tile: t,
@@ -267,7 +314,7 @@ export default function MiniappsPage() {
                 )}
               >
                 <TileView {...tileProps(t, i)} />
-                {editing && t.kind !== 'builtin' && (
+                {editing && t.kind !== 'builtin' && !(t.kind === 'app' && t.app.system) && (
                   <RemoveBadge
                     wide={wide}
                     label={
@@ -337,6 +384,13 @@ export default function MiniappsPage() {
           }}
         />
       )}
+
+      <PointMenu
+        at={menu && menuItems.length ? menu.at : null}
+        items={menuItems}
+        label={menuTile && 'app' in menuTile ? menuTile.app.name : 'Tile'}
+        onClose={() => setMenu(null)}
+      />
 
       <AddWidgetDialog
         open={adding}

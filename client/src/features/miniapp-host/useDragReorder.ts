@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { PointerEvent as ReactPointerEvent } from 'react';
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { holdWork } from '../../lib/busy';
 
 /**
@@ -8,6 +8,9 @@ import { holdWork } from '../../lib/busy';
  * - Touch: hold a tile (LONG_PRESS) to pick it up; moving before that scrolls the page as usual.
  *   While arranging (`editing`), a tile is picked up as soon as the finger moves.
  * - Mouse: press and move a few pixels.
+ * - `onHold`: a tile held still (touch or mouse), or right-clicked, may open a menu instead
+ *   (`onHold` returns true); moving the finger after that closes it (`onHoldMove`) and picks the
+ *   tile up as usual, so a hold still both shows the menu and starts a drag.
  * - The tile follows the pointer as a lifted copy (`ghost`); the others slide out of its way
  *   (FLIP animation), and dropping calls `onDrop` with the new order if it changed.
  * - Held over the middle of a tile that `canMerge` allows (an icon over an icon or a folder),
@@ -43,6 +46,8 @@ interface Press {
   height: number;
   timer?: ReturnType<typeof setTimeout>;
   active: boolean;
+  /** Held still long enough that `onHold` showed its menu. */
+  held?: boolean;
   release?: () => void;
 }
 
@@ -53,6 +58,8 @@ export function useDragReorder({
   onDrop,
   canMerge,
   onMerge,
+  onHold,
+  onHoldMove,
 }: {
   keys: string[];
   editing: boolean;
@@ -61,6 +68,10 @@ export function useDragReorder({
   onDrop: (keys: string[]) => void;
   canMerge?: (dragged: string, target: string) => boolean;
   onMerge?: (dragged: string, target: string, order: string[]) => void;
+  /** A tile held still (or right-clicked): return true if it shows a menu instead of a drag. */
+  onHold?: (key: string, tile: DOMRect) => boolean;
+  /** The finger moved after a hold: close the menu, the drag begins. */
+  onHoldMove?: () => void;
 }) {
   const [mergeTarget, setMergeTarget] = useState<string | null>(null);
   const merge = useRef<{ key: string | null; pending: string | null; timer?: number }>({
@@ -78,8 +89,10 @@ export function useDragReorder({
   const scrollRaf = useRef<number>();
   const keysRef = useRef(keys);
   keysRef.current = keys;
-  const cbs = useRef({ onStart, onDrop, editing, canMerge, onMerge });
-  cbs.current = { onStart, onDrop, editing, canMerge, onMerge };
+  const cbs = useRef({ onStart, onDrop, editing, canMerge, onMerge, onHold, onHoldMove });
+  cbs.current = { onStart, onDrop, editing, canMerge, onMerge, onHold, onHoldMove };
+  /** When a touch last began: the browser's own long-press `contextmenu` follows it. */
+  const lastTouch = useRef(0);
 
   const clearMerge = () => {
     const m = merge.current;
@@ -214,6 +227,18 @@ export function useDragReorder({
     scrollRaf.current = requestAnimationFrame(autoScroll);
   }, [autoScroll]);
 
+  /** Held still: a menu if `onHold` shows one, else picked up as before. */
+  const hold = useCallback(() => {
+    const p = press.current;
+    if (!p || p.active) return;
+    const el = els.current.get(p.key);
+    if (el && cbs.current.onHold?.(p.key, el.getBoundingClientRect())) {
+      p.held = true;
+      navigator.vibrate?.(12);
+      window.getSelection()?.removeAllRanges();
+    } else if (p.touch) activate();
+  }, [activate]);
+
   const end = useCallback((commit: boolean) => {
     const p = press.current;
     press.current = null;
@@ -221,15 +246,16 @@ export function useDragReorder({
     clearTimeout(p.timer);
     p.release?.();
     if (scrollRaf.current) cancelAnimationFrame(scrollRaf.current);
-    if (!p.active) return;
-    setGhost(null);
-    // The click that follows a drop must not open the tile it ended on.
+    if (!p.active && !p.held) return;
+    // The click that follows a drop (or a hold) must not open the tile it ended on.
     const swallow = (e: MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
     };
     window.addEventListener('click', swallow, { capture: true, once: true });
     setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 60);
+    if (!p.active) return;
+    setGhost(null);
     const next = orderRef.current;
     const into = merge.current.key;
     clearMerge();
@@ -249,12 +275,17 @@ export function useDragReorder({
       p.y = e.clientY;
       if (!p.active) {
         const dist = Math.hypot(p.x - p.startX, p.y - p.startY);
-        if (p.touch && !cbs.current.editing) {
+        if (p.held) {
+          // Moving after the menu showed: the menu goes, the tile is picked up.
+          if (dist <= (p.touch ? SLOP_TOUCH : SLOP_MOUSE)) return;
+          p.held = false;
+          cbs.current.onHoldMove?.();
+          activate();
+        } else if (p.touch && !cbs.current.editing) {
           // Moving before the long press is scrolling.
           if (dist > SLOP_TOUCH) end(false);
           return;
-        }
-        if (dist > (p.touch ? SLOP_TOUCH : SLOP_MOUSE)) activate();
+        } else if (dist > (p.touch ? SLOP_TOUCH : SLOP_MOUSE)) activate();
         else return;
       }
       setGhost((g) => (g ? { ...g, x: p.x - p.offX, y: p.y - p.offY } : g));
@@ -314,13 +345,21 @@ export function useDragReorder({
           height: r.height,
           active: false,
         };
-        if (touch && !cbs.current.editing) press.current.timer = setTimeout(activate, LONG_PRESS);
+        if (touch) lastTouch.current = performance.now();
+        if (!cbs.current.editing && (touch || cbs.current.onHold))
+          press.current.timer = setTimeout(hold, LONG_PRESS);
       },
-      // Long presses on links and pictures open the browser's menu otherwise.
-      onContextMenu: (e: { preventDefault: () => void }) => e.preventDefault(),
+      // Long presses on links and pictures open the browser's menu otherwise. A right-click
+      // opens the tile's menu (a touch's long press already did, by the timer).
+      onContextMenu: (e: ReactMouseEvent<HTMLElement>) => {
+        e.preventDefault();
+        if (cbs.current.editing || performance.now() - lastTouch.current < 1500) return;
+        if (press.current?.held) return;
+        cbs.current.onHold?.(key, e.currentTarget.getBoundingClientRect());
+      },
       onDragStart: (e: { preventDefault: () => void }) => e.preventDefault(),
     }),
-    [activate],
+    [hold],
   );
 
   /** Keyboard arranging: move a tile one place back or forward, and save. */

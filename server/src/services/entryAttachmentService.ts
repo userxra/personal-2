@@ -9,6 +9,7 @@ import { notifyChange, type Ctx } from './context.js';
 import { removeStoredDocument, toDocument, uploadDocument } from './documentService.js';
 import { deleteItems, toFolder } from './folderService.js';
 import { ensureReserved } from './reservedFolders.js';
+import { forgetUsage } from './storageUsageService.js';
 
 /**
  * Files uploaded straight into an entry. They are ordinary Documents files, kept in a folder the
@@ -100,7 +101,11 @@ export async function attachFile(
       'ATTACHMENT_LIMIT',
       `An entry's files can take up at most ${MAX_BYTES / 1024 / 1024} MB together.`,
     );
-  const doc = await uploadDocument(ctx, file, { folderId: folder.id, managed: true });
+  const doc = await uploadDocument(ctx, file, {
+    folderId: folder.id,
+    managed: true,
+    quota: 'entries',
+  });
   notifyChange(ctx, 'document');
   return doc;
 }
@@ -138,6 +143,11 @@ export async function releaseForDeletedEntry(
   if (!folder) return;
   if (attachments === 'delete')
     await deleteItems(ctx, { fileIds: [], folderIds: [folder.id] }, { managed: true });
-  else await folders.update(ctx.userId, folder.id, { reservedFor: null });
+  else {
+    await folders.update(ctx.userId, folder.id, { reservedFor: null });
+    // Its files now count as the owner's own (they may go over the allowance: nothing is lost,
+    // only new uploads wait until there is room).
+    forgetUsage(ctx.userId);
+  }
   notifyChange(ctx, 'document');
 }
