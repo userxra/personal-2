@@ -1,4 +1,6 @@
 import { useQueries } from '@tanstack/react-query';
+import { may } from './access';
+import { useMiniappState } from './api';
 import { appDataQuery } from './sdk/data';
 import { useNow } from './sdk/dates';
 import type { MiniappDefinition } from './sdk/types';
@@ -7,10 +9,14 @@ export type Badge = number | true;
 
 /**
  * Badges of the given apps, by id (apps without one, or with nothing to show, are left out).
- * Reads each app's data through the same cache the app itself uses.
+ * Reads each app's data through the same cache the app itself uses. Only apps granted
+ * `app.badge` (and `app.storage`, the data it is worked out from) get one.
  */
 export function useBadges(apps: MiniappDefinition[]): Record<string, Badge> {
-  const withBadge = apps.filter((a) => a.badge);
+  const state = useMiniappState().data;
+  const withBadge = apps.filter(
+    (a) => a.badge && may(a, state, 'app.badge') && may(a, state, 'app.storage'),
+  );
   const now = useNow();
   const results = useQueries({ queries: withBadge.map((a) => appDataQuery(a)) });
   const out: Record<string, Badge> = {};

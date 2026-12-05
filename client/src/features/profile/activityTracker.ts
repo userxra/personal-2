@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { ActivityBeat, UsageSection } from '../../../../shared/types';
+import type { ActivityBeat, MiniappPlace, UsageSection } from '../../../../shared/types';
 import { ApiError, apiFetch } from '../../lib/apiFetch';
 import { toLocalDate } from '../../lib/dates';
 import { keysWithPrefix, readJSON, removeKey, writeJSON } from '../../lib/storage';
@@ -17,6 +17,10 @@ import { keysWithPrefix, readJSON, removeKey, writeJSON } from '../../lib/storag
  * has an id, so sending one twice is harmless, and the server drops time already counted by
  * another tab or device. Nothing about what is on the page or typed is recorded: only how long,
  * when, the local date and which section.
+ *
+ * In the miniapps area a stretch also carries its place there (`MiniappPlace`: the screen, the
+ * Store, an app, a part of an app), and moving to another place ends it too. The profile shows
+ * the area as one section; the places are for miniapps granted `system.usage.miniapps`.
  *
  * Nothing at all is recorded while the Private Vault is on screen (`sectionOf` gives null): its
  * time is in no section and not in the total either.
@@ -53,6 +57,8 @@ interface StoredBeat {
   section?: UsageSection;
   /** The first stretch of a visit. */
   visit?: boolean;
+  place?: MiniappPlace;
+  placeVisit?: boolean;
 }
 
 /** The section a tab of the site last showed, and when. */
@@ -75,14 +81,21 @@ const isBeat = (b: unknown): b is StoredBeat =>
 
 export interface ActivityTracker {
   /** The address on screen moved to another section (null: a page that is never recorded). */
-  setSection: (section: UsageSection | null) => void;
+  setSection: (section: UsageSection | null, place?: MiniappPlace | null) => void;
   /** Stops counting and sends what was counted. */
   stop: () => void;
 }
 
 /** Starts counting for `uid`, beginning in `initial`. */
-export function startActivityTracking(uid: string, initial: UsageSection | null): ActivityTracker {
+export function startActivityTracking(
+  uid: string,
+  initial: UsageSection | null,
+  initialPlace: MiniappPlace | null = null,
+): ActivityTracker {
   let section = initial;
+  let place = initialPlace;
+  /** The next stretch begins a visit to `place`. */
+  let placeVisitPending = false;
   let current: StoredBeat | null = null;
   /** When visible time was last added up; null while hidden. */
   let lastTick: number | null = null;
@@ -109,8 +122,10 @@ export function startActivityTracking(uid: string, initial: UsageSection | null)
    */
   function arrive(now: number) {
     const last = readJSON<LastSeen>(LAST_KEY);
-    if (!last || last.uid !== uid || last.section !== section || now - last.at >= VISIT_GAP_MS)
+    if (!last || last.uid !== uid || last.section !== section || now - last.at >= VISIT_GAP_MS) {
       visitPending = true;
+      placeVisitPending = true;
+    }
   }
 
   function seal() {
@@ -122,6 +137,7 @@ export function startActivityTracking(uid: string, initial: UsageSection | null)
     } else {
       // Too short to keep. If it opened a visit, the visit begins with the next stretch.
       if (current.visit && current.section === section) visitPending = true;
+      if (current.placeVisit && current.place === place) placeVisitPending = true;
       forget(current.id);
     }
     current = null;
@@ -143,6 +159,11 @@ export function startActivityTracking(uid: string, initial: UsageSection | null)
       current = { uid, id: newId(), ms: 0, endedAt: now, sealed: false, section };
       if (visitPending) current.visit = true;
       visitPending = false;
+      if (place) {
+        current.place = place;
+        if (placeVisitPending) current.placeVisit = true;
+      }
+      placeVisitPending = false;
     }
     current.ms += delta;
     current.endedAt = now;
@@ -180,6 +201,8 @@ export function startActivityTracking(uid: string, initial: UsageSection | null)
       date: toLocalDate(new Date(b.endedAt)),
       ...(b.section && { section: b.section }),
       ...(b.visit && { visit: true }),
+      ...(b.place && { place: b.place }),
+      ...(b.place && b.placeVisit && { placeVisit: true }),
     }));
     try {
       // keepalive lets the request finish while the tab closes.
@@ -221,14 +244,16 @@ export function startActivityTracking(uid: string, initial: UsageSection | null)
     }
   }
 
-  function setSection(next: UsageSection | null) {
-    if (next === section) return;
+  function setSection(next: UsageSection | null, nextPlace: MiniappPlace | null = null) {
+    if (next === section && nextPlace === place) return;
     const visible = document.visibilityState === 'visible';
-    // The time so far belongs to the section that was on screen until now.
+    // The time so far belongs to the section (and place) that was on screen until now.
     if (visible) account(Date.now());
     seal();
+    if (next !== section) visitPending = true;
+    placeVisitPending = true;
     section = next;
-    visitPending = true;
+    place = nextPlace;
   }
 
   if (document.visibilityState === 'visible') {
@@ -252,14 +277,18 @@ export function startActivityTracking(uid: string, initial: UsageSection | null)
 }
 
 /** Counts active time for the signed-in user while the app shell is mounted. */
-export function useActivityTracking(uid: string | undefined, section: UsageSection | null) {
+export function useActivityTracking(
+  uid: string | undefined,
+  section: UsageSection | null,
+  place: MiniappPlace | null = null,
+) {
   const tracker = useRef<ActivityTracker | null>(null);
-  const sectionRef = useRef(section);
-  sectionRef.current = section;
+  const sectionRef = useRef({ section, place });
+  sectionRef.current = { section, place };
 
   useEffect(() => {
     if (!uid) return;
-    const t = startActivityTracking(uid, sectionRef.current);
+    const t = startActivityTracking(uid, sectionRef.current.section, sectionRef.current.place);
     tracker.current = t;
     return () => {
       tracker.current = null;
@@ -267,5 +296,5 @@ export function useActivityTracking(uid: string | undefined, section: UsageSecti
     };
   }, [uid]);
 
-  useEffect(() => tracker.current?.setSection(section), [section]);
+  useEffect(() => tracker.current?.setSection(section, place), [section, place]);
 }

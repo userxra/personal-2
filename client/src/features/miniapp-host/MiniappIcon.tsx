@@ -2,6 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { useId } from 'react';
 import type { CSSProperties } from 'react';
 import { cn } from '../../lib/cn';
+import { may } from './access';
+import { useMiniappState } from './api';
 import { appDataQuery } from './sdk/data';
 import { useNow } from './sdk/dates';
 import type { Glyph, MiniappDefinition } from './sdk/types';
@@ -63,7 +65,10 @@ type IconProps = IconLook & {
  * printed; that's all the finish there is.
  */
 export function MiniappIcon({ app, ...props }: IconProps) {
-  return app?.liveIcon ? <LiveIcon app={app} {...props} /> : <StaticIcon {...props} />;
+  const state = useMiniappState(!!app?.liveIcon).data;
+  // Only an app granted `app.liveIcon` (and `app.storage`, its data) changes its icon.
+  const live = app?.liveIcon && may(app, state, 'app.liveIcon') && may(app, state, 'app.storage');
+  return live ? <LiveIcon app={app} {...props} /> : <StaticIcon {...props} />;
 }
 
 /** An icon worked out from its app's data (read through the same cache the app uses). */

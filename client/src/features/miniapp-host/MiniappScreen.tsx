@@ -1,6 +1,7 @@
 import { Link, useParams } from 'react-router-dom';
 import { Page } from '../../components/shell/PageHeader';
 import { Loading } from '../../components/ui/misc';
+import { may, statusOf } from './access';
 import { useMiniappState } from './api';
 import { MiniappFrame } from './Frame';
 import { MiniappIcon } from './MiniappIcon';
@@ -27,6 +28,26 @@ export default function MiniappScreen() {
         <Loading />
       </MiniappFrame>
     );
+  const status = statusOf(def, state.data);
+  if (status !== 'published' && status !== 'update')
+    return (
+      <MiniappFrame title={def.name} icon={icon}>
+        <p className="text-sm text-ink-muted">
+          {status === 'waiting'
+            ? `${def.name} is waiting for review, so it isn’t in the Store yet.`
+            : status === 'rejected'
+              ? `${def.name} wasn’t approved for the Store.`
+              : `${def.name} was taken out of the Store.`}{' '}
+          {state.data?.apps[def.id]?.enabled &&
+            'It stays on your account with its data, and comes back as it was once it is published. '}
+          {state.data?.canReview && (
+            <Link to={`/miniapps/review/${def.id}`} className="text-accent hover:underline">
+              Open it in Review
+            </Link>
+          )}
+        </p>
+      </MiniappFrame>
+    );
   if (!state.data?.apps[def.id]?.enabled)
     return (
       <MiniappFrame title={def.name} icon={icon}>
@@ -41,7 +62,7 @@ export default function MiniappScreen() {
     );
 
   const App = def.App;
-  if (def.fullScreen)
+  if (def.fullScreen && may(def, state.data, 'app.fullScreen'))
     return (
       <Page width="narrow">
         <MiniappRuntime definition={def} place="app">

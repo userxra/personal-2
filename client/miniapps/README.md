@@ -10,11 +10,16 @@ change.
 ## Rules
 
 - One folder per app: `client/miniapps/<id>/`. The folder name is the app's `id`: lower-case
-  letters, digits and dashes (`water`, `mood-log`). Not `store` or `wallpaper`. **Never rename it**
+  letters, digits and dashes (`water`, `mood-log`). Not `store`, `wallpaper` or `review`. **Never rename it**
   once used: the app's saved data is stored under its id.
 - A miniapp may import **only**: `react`, `lucide-react`, `@miniapp/sdk`, and its own files
   (`./something`). Lint fails on anything else (the site's code, other miniapps, other packages).
   The site never imports a miniapp either.
+- It may not use `fetch`, `XMLHttpRequest`, `WebSocket`, `localStorage`, `sessionStorage`,
+  `indexedDB`, cookies, `eval` or `window.open` (lint fails): data and anything outside the app
+  come only through the toolkit, behind its permissions.
+- It declares its `version`, `category`, `author` and every permission it needs, with a reason.
+  It reaches the Store only once the owner approves it in **Store → Review** (see "Permissions").
 - No server code, no new pages, no changes to `client/src`. Data, routes, the Store, icons and
   widgets come from the framework.
 - Inside, look like the rest of the site, not like a generated app: the site's colour tokens, its
@@ -61,6 +66,16 @@ export default defineMiniapp<WaterData>({
   name: 'Water', // under the icon: one or two short words
   description: 'Count glasses of water each day.', // one sentence, under its name in the Store
   about: ['A tap per glass.', 'Your days at a glance.'], // optional: points for its Store page
+  version: '1.0.0', // raise it with every change: a new version goes back to Review
+  category: 'health', // health, productivity, learning, insights, tools or fun
+  author: 'Notebook',
+  permissions: {
+    // everything it needs, each with the reason the reviewer and the Store show
+    'app.storage': 'Keeps how many glasses you drank each day.',
+    'app.widget': 'A Home card with today’s glasses.',
+    'app.badge': 'A dot when today is under eight glasses.',
+  },
+  dataUse: 'The number of glasses per day. Nothing else.', // optional: the Store's "Data"
   icon: {
     glyph: Droplet, // a lucide icon, or an SVG component ({ className, strokeWidth })
     background: '#2f7fd8', // the icon's colour (also var(--icon-bg) in a custom glyph)
@@ -110,18 +125,62 @@ the `teeth` app does, so the manifest stays small.)
 
 ## The toolkit: `@miniapp/sdk`
 
-| Export                                               | What it is                                                                                                                                                 |
-| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `defineMiniapp(def)`                                 | Declares the app (the manifest's default export).                                                                                                          |
-| `useAppData<T>()`                                    | `{ data, update, isLoading, isSaving, error }`: the app's own data, synced to the account. `update(fn)` changes it at once and saves it in the background. |
-| `useMiniapp()`                                       | `{ definition, place, open }`: `place` is `'app'` or `'widget'`; `open()` opens the app's screen (from a widget).                                          |
-| `useNow(everyMs?)`                                   | The current time, re-rendering each minute (and when the app comes back to the screen).                                                                    |
-| `dayKey(date?, startHour?)`                          | `YYYY-MM-DD` of a moment. With `startHour` 3, 00:00 to 02:59 still counts as the day before.                                                               |
-| `addDays(key, n)`, `dateOf(key)`                     | Day arithmetic on `YYYY-MM-DD` keys.                                                                                                                       |
-| `Glyph`, `MiniappIconSpec` (types)                   | An icon picture component; the shape of `icon` (and of what `liveIcon` returns).                                                                           |
-| `useStatusBarColor(colour)`                          | Colours the phone's status bar while the component shows (for a full-screen app's coloured top).                                                           |
-| `useToast()`                                         | `toast({ message, tone?: 'error', action?: { label, onClick } })`.                                                                                         |
-| `Button`, `IconButton`, `Card`, `SectionLabel`, `cn` | The site's button and card styles, a section heading, class joining.                                                                                       |
+| Export                                                                     | Needs                   | What it is                                                                                                                                                                                                       |
+| -------------------------------------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `defineMiniapp(def)`                                                       |                         | Declares the app (the manifest's default export).                                                                                                                                                                |
+| `useAppData<T>()`                                                          | `app.storage`           | `{ data, update, isLoading, isSaving, error }`: the app's own data, synced to the account. `update(fn)` changes it at once and saves it in the background. Without the permission: `initialData`, nothing saved. |
+| `useMiniapp()`                                                             |                         | `{ definition, place, open, grants, trial }`: `place` is `'app'` or `'widget'`; `open()` opens the app's screen (from a widget); `trial` is a reviewer's trial run (nothing is saved).                           |
+| `usePermission(p)`                                                         |                         | Whether the app holds a permission, to leave out what it may not do.                                                                                                                                             |
+| `useView(name)`                                                            |                         | Names the part of the app on screen (`'stats'`), so time is recorded per part.                                                                                                                                   |
+| `useNow(everyMs?)`                                                         |                         | The current time, re-rendering each minute (and when the app comes back to the screen).                                                                                                                          |
+| `dayKey(date?, startHour?)`                                                |                         | `YYYY-MM-DD` of a moment. With `startHour` 3, 00:00 to 02:59 still counts as the day before.                                                                                                                     |
+| `addDays(key, n)`, `dateOf(key)`                                           |                         | Day arithmetic on `YYYY-MM-DD` keys.                                                                                                                                                                             |
+| `Glyph`, `MiniappIconSpec`, `MiniappPermission`, `MiniappCategory` (types) |                         | An icon picture component; the shape of `icon`; permission and category names.                                                                                                                                   |
+| `useStatusBarColor(colour)`                                                | `app.fullScreen`        | Colours the phone's status bar while the component shows (for a full-screen app's coloured top).                                                                                                                 |
+| `useToast()`                                                               | `app.notify`            | `toast({ message, tone?: 'error', action?: { label, onClick } })`.                                                                                                                                               |
+| `useAccountProfile()`                                                      | `account.profile`       | `{ data: { displayName, memberSince }, isLoading, error, denied }`.                                                                                                                                              |
+| `useMiniappList()`                                                         | `system.apps`           | Every miniapp: id, name, icon, review status, installed, has data.                                                                                                                                               |
+| `useMiniappUsage({ from, to })`                                            | `system.usage.miniapps` | Time in the miniapps area by place (`screen`, `store`, `store:<id>`, `wallpaper`, `review`, `app:<id>`, `app:<id>:<view>`), per day (at most 400 days) and all time.                                             |
+| `useKernel()`                                                              | `kernel.appData`        | `readAppData(id)`, `writeAppData(id, data, rev)`: any app's data.                                                                                                                                                |
+| `Button`, `IconButton`, `Card`, `SectionLabel`, `cn`                       |                         | The site's button and card styles, a section heading, class joining.                                                                                                                                             |
+
+The `use...` hooks that reach beyond the app return `{ data, isLoading, error, denied }`; without
+the permission they ask nothing and say `denied: true`. The server checks every permission again.
+
+## Permissions
+
+Like a phone's: an app gets only what it asks for **and** the owner grants. Four tiers:
+
+| Tier      | Permission              | Allows                                                          |
+| --------- | ----------------------- | --------------------------------------------------------------- |
+| normal    | `app.storage`           | Its own data (`useAppData`). Badges and live icons need it too. |
+| normal    | `app.widget`            | A widget on Home and on the miniapps screen.                    |
+| normal    | `app.badge`             | A red badge on its icon.                                        |
+| normal    | `app.liveIcon`          | An icon that follows its data.                                  |
+| normal    | `app.fullScreen`        | `fullScreen` and `useStatusBarColor`.                           |
+| normal    | `app.notify`            | `useToast`.                                                     |
+| sensitive | `account.profile`       | The account's display name and since when it exists.            |
+| system    | `system.apps`           | Which miniapps there are and which are on the account.          |
+| system    | `system.usage.miniapps` | Time spent in the miniapps area, by app and part.               |
+| kernel    | `kernel.appData`        | Read and replace any app's data.                                |
+
+Ask for the least that works, and give a short, true reason for each (`permissions`). The list
+and its labels are in `server/src/permissions.ts` (`MINIAPP_PERMISSIONS`); a new kind of access is
+a new permission there plus a server route behind it, never a way around the toolkit.
+
+### Review
+
+A new app (or a new `version`, or one asking for more) waits in **Store → Review**, which only the
+owner sees. Review shows the metadata, the permissions by tier with each reason, a trial run with
+the permissions ticked (it reads saved data and saves nothing), the widget, a code report (files,
+packages, toolkit used, checks for forbidden browser features, permissions used without asking, a
+fingerprint of the source) and the stored data. Publishing puts it in the Store with what was
+ticked; a changed app keeps running as approved until its update is decided. Taking an app out of
+the Store hides it everywhere but keeps its data and place, so publishing it again brings it back
+as it was.
+
+Miniapps run in the site's own page: the permissions hold for honest apps, and the server checks
+everything it holds. Read the code of anything asking for more than the normal tier.
 
 ## Badge
 
@@ -165,10 +224,11 @@ squircle. Brush uses both: Molar's face, in his current form and mood, on that f
 
 ## Checklist
 
-1. Create the folder and files above.
+1. Create the folder and files above, with `version`, `category`, `author` and `permissions`.
 2. `npm run typecheck`, `npm run lint`, `npm run build` (from the repository root).
-3. Open More → Miniapps → Store, press **Get**, open the app; tick "Widget on Home" if it has one.
-4. Look at it at phone width (~390px) in dark and light mode.
+3. Open More → Miniapps → Store → Review, try it, grant its permissions and publish it.
+4. In the Store, press **Get**, open the app; tick "Widget on Home" if it has one.
+5. Look at it at phone width (~390px) in dark and light mode.
 
 ## Existing miniapps
 
@@ -181,3 +241,4 @@ squircle. Brush uses both: Molar's face, in his current form and mood, on that f
   colour at 3, 7, 14, 30, 100 and 365 days. The art is SVG built in `art.ts` from constants and
   shown by `Molar.tsx`. The screen is full screen and has its own light (default) and dark look, or follows the site (`theme.ts`, the button at the top right, saved in the app's data). It opens on a hero (`Hero.tsx`): the streak in big numbers over the current form's colour, and every form in a row to swipe through, forms not reached shown only as an outline; below it, cards for today, the streak badges (`Badges.tsx`, flames not reached greyed out) and the history. Live icon (form and mood), widget, badge for brushes due today.
 - `speed-write` (**Speed write**): a typing trainer. A freshly generated text (`logic.ts` `generate`: sentence templates over word pools plus short lines, so it never repeats) fills in as you type; mistakes stay red until fixed. Options (saved in the app's data): 10/25/50/100 words, numbers, signs ($ € £ % & #), apostrophes, punctuation, capitals. Live wpm, accuracy and time, a result card (wpm, accuracy, raw, time, new best), stats, a trend line and recent runs (last 400 runs kept). Tab is a new text, Esc restarts. Stats and the trend are split All / Computer / Phone and by text length (10, 25, 50, 100 words; a run counts under the nearest length to its word count) (each run is tagged by the device it was typed on, from `device.ts`; runs from before the split show under All only). Any run can be deleted (right click, long press or the three dots, with Undo; deleted times are kept in `gone` so merging devices cannot bring them back); "See all text" lists the latest 30. Home widget.
+- `miniapp-time` (**My Miniapps Time**, system tier: `system.usage.miniapps`, `system.apps`, plus `app.storage` for the period last picked and `app.widget`): time spent in the miniapps area for today, the last 7 or 30 days or all time (`logic.ts` adds places up by app and part). Apps largest first, each with its icon, a share bar, how often it was opened and, opened, its parts (its screen, named views such as Speed write's `runs`, its Store page, Review); time around the apps (the miniapps screen, Store, wallpaper, Review); the last 14 days as bars (tap a bar for its numbers) or a table. Home widget: today's time and the app most used.

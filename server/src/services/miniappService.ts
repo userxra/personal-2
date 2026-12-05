@@ -12,6 +12,7 @@ import * as storage from '../data/storage.js';
 import { AppError, badRequest, notFound } from '../lib/errors.js';
 import { notifyChange, type Ctx } from './context.js';
 import { processImage } from './imageService.js';
+import { catalog, requireGrant, requirePublished } from './miniappReviewService.js';
 
 /**
  * Miniapps: generic per-account storage for the apps in client/miniapps/. The server never
@@ -22,12 +23,15 @@ const DEFAULT_WALLPAPER: MiniappWallpaper = { kind: 'template', id: 'plain' };
 const wallpaperPath = (uid: string, version: string) =>
   `users/${uid}/miniapps/wallpaper-${version}`;
 
-export async function getState(ctx: Ctx): Promise<MiniappState> {
-  const [settings, apps] = await Promise.all([
+export async function getState(ctx: Ctx, canReview = false): Promise<MiniappState> {
+  const [settings, apps, reviewed] = await Promise.all([
     repo.getSettings(ctx.userId),
     repo.listApps(ctx.userId),
+    catalog(),
   ]);
   return {
+    catalog: reviewed,
+    canReview,
     settings: {
       wallpaper: settings.wallpaper ?? DEFAULT_WALLPAPER,
       order: settings.order ?? [],
@@ -49,6 +53,10 @@ export async function setInstall(
   appId: string,
   patch: { enabled?: boolean; onHome?: boolean },
 ): Promise<void> {
+  // Only apps in the Store can be got, and a widget needs its permission. Taking an app off the
+  // screen is always possible.
+  if (patch.enabled) await requirePublished(appId);
+  if (patch.onHome) await requireGrant(appId, 'app.widget');
   // A disabled app's widget leaves Home too.
   const next = patch.enabled === false ? { ...patch, onHome: false } : patch;
   await repo.setInstall(ctx.userId, appId, next);
@@ -105,7 +113,12 @@ export async function setLayout(
   notifyChange(ctx, 'miniapp');
 }
 
-export async function getData(ctx: Ctx, appId: string): Promise<MiniappData> {
+/**
+ * The app's own data: for the app itself only with `app.storage`; a reviewer may read it for
+ * any app (to try an app in review with the data it will find).
+ */
+export async function getData(ctx: Ctx, appId: string, canReview = false): Promise<MiniappData> {
+  if (!canReview) await requireGrant(appId, 'app.storage');
   const r = await repo.get(ctx.userId, appId);
   return {
     data: r?.json ? (JSON.parse(r.json) as unknown) : null,
@@ -120,6 +133,7 @@ export async function putData(
   data: unknown,
   expectedRev: number | null,
 ): Promise<{ rev: number; updatedAt: string }> {
+  await requireGrant(appId, 'app.storage');
   const json = JSON.stringify(data ?? null);
   if (json.length > MAX_JSON) throw badRequest('This miniapp saved too much data');
   const result = await repo.putData(ctx.userId, appId, json, expectedRev);

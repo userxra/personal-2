@@ -34,6 +34,8 @@ export function sectionOf(pathname: string): UsageSection | null {
       return second === 'documents' ? 'documents' : 'library';
     case 'documents':
       return 'documents';
+    case 'miniapps':
+      return 'miniapps';
     case 'vault':
       return null;
     case 'profile':
@@ -69,6 +71,7 @@ export const SECTIONS: Record<UsageSection, SectionInfo> = {
   projects: { label: 'Projects', group: 'Projects & Tasks', to: '/tasks/projects' },
   library: { label: 'Library', group: 'Library', to: '/library' },
   documents: { label: 'Documents', group: 'Documents', to: '/documents' },
+  miniapps: { label: 'Miniapps', group: 'Miniapps', to: '/miniapps' },
   profile: { label: 'Profile', group: 'Profile', to: '/profile' },
   settings: { label: 'Settings', group: 'Settings', to: '/settings' },
   other: { label: 'Other pages', group: 'Other', to: null },

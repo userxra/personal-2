@@ -1,5 +1,5 @@
-import { Search } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { Search, Upload } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DocumentFile, DocumentFolder } from '../../../../shared/types';
 import { Dialog } from '../../components/ui/Dialog';
 import type { AnchorRef } from '../../lib/anchors';
@@ -17,11 +17,14 @@ export function FilePicker({
   open,
   onClose,
   onPick,
+  onUpload,
   words,
 }: {
   open: boolean;
   onClose: () => void;
   onPick: (ref: AnchorRef, name: string) => void;
+  /** Offers "Upload a new file" too (an entry attaches it, then links the words to it). */
+  onUpload?: (files: File[]) => void;
   /** The words being linked, shown as a reminder. */
   words: string;
 }) {
@@ -34,7 +37,7 @@ export function FilePicker({
       placement="top"
       className="sm:max-h-[70vh]"
     >
-      <Picker words={words} onPick={onPick} />
+      <Picker words={words} onPick={onPick} onUpload={onUpload} />
     </Dialog>
   );
 }
@@ -42,10 +45,13 @@ export function FilePicker({
 function Picker({
   words,
   onPick,
+  onUpload,
 }: {
   words: string;
   onPick: (ref: AnchorRef, name: string) => void;
+  onUpload?: (files: File[]) => void;
 }) {
+  const uploadInput = useRef<HTMLInputElement>(null);
   const [q, setQ] = useState('');
   const [debounced, setDebounced] = useState('');
   const [active, setActive] = useState(0);
@@ -124,6 +130,35 @@ function Picker({
         <p className="truncate px-4 pt-3 text-[0.8125rem] text-ink-muted">
           Linking <span className="text-ink">“{words}”</span>
         </p>
+      )}
+      {onUpload && (
+        <div className="border-b border-line px-1 py-1">
+          <button
+            type="button"
+            onClick={() => uploadInput.current?.click()}
+            className="mx-0 flex w-full items-center gap-3 rounded px-3 py-2 text-left hover:bg-surface-2"
+          >
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-sm bg-accent/10 text-accent">
+              <Upload className="h-4 w-4" />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm text-ink">Upload a new file…</span>
+              <span className="block truncate text-2xs text-ink-faint">
+                Attached to this entry and linked to these words
+              </span>
+            </span>
+          </button>
+          <input
+            ref={uploadInput}
+            type="file"
+            hidden
+            onChange={(e) => {
+              const files = [...(e.target.files ?? [])];
+              e.target.value = '';
+              if (files.length) onUpload(files);
+            }}
+          />
+        </div>
       )}
       <div role="listbox" className="min-h-0 flex-1 overflow-y-auto py-1">
         {!searching && options.length > 0 && (

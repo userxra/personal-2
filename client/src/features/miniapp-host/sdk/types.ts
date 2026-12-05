@@ -1,4 +1,10 @@
 import type { ComponentType, LazyExoticComponent } from 'react';
+import type { MiniappPermission } from '../../../../../shared/types';
+
+export type { MiniappPermission };
+
+/** Where an app sits in the Store. */
+export type MiniappCategory = 'health' | 'productivity' | 'learning' | 'insights' | 'tools' | 'fun';
 
 type Lazyable<P> = ComponentType<P> | LazyExoticComponent<ComponentType<P>>;
 
@@ -32,6 +38,21 @@ export interface MiniappDefinition<T = unknown> {
   description: string;
   /** Optional: a few short points for its Store page ("About this app"). */
   about?: string[];
+  /**
+   * `major.minor.patch`. Raise it with every change: a new version goes back to Review before it
+   * reaches the Store (the approved version keeps running meanwhile).
+   */
+  version: string;
+  category: MiniappCategory;
+  /** Who made it. */
+  author: string;
+  /**
+   * Every permission it needs, each with the reason shown to the reviewer and in the Store
+   * ("Keeps your brushing log"). Only what a reviewer grants works; see README.md.
+   */
+  permissions: Partial<Record<MiniappPermission, string>>;
+  /** What it keeps in its data, in a sentence (the Store's "Data" section). */
+  dataUse?: string;
   icon: MiniappIconSpec;
   /**
    * Optional: an icon that follows the app's data (a mascot's mood, say). Return the parts of
@@ -65,7 +86,9 @@ export interface MiniappDefinition<T = unknown> {
 
 /** Declares a miniapp (identity function: it only checks and types the definition). */
 export function defineMiniapp<T>(def: MiniappDefinition<T>): MiniappDefinition<T> {
-  if (!/^[a-z][a-z0-9-]{1,39}$/.test(def.id) || ['store', 'wallpaper'].includes(def.id))
+  if (!/^[a-z][a-z0-9-]{1,39}$/.test(def.id) || ['store', 'wallpaper', 'review'].includes(def.id))
     throw new Error(`Miniapp id "${def.id}" is not allowed`);
+  if (!/^\d+\.\d+\.\d+$/.test(def.version))
+    throw new Error(`Miniapp "${def.id}": version must look like 1.0.0`);
   return def;
 }

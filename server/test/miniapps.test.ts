@@ -1,8 +1,9 @@
 import request from 'supertest';
 import sharp from 'sharp';
-import { describe, expect, it } from 'vitest';
-import { app, signedUpAgent } from './helpers.js';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { app, loggedInAs, signedUpAgent } from './helpers.js';
 import { memoryFiles } from './memory.js';
+import { publishForTest } from './memory3.js';
 
 const png = () =>
   sharp({ create: { width: 40, height: 80, channels: 3, background: '#224466' } })
@@ -10,6 +11,9 @@ const png = () =>
     .toBuffer();
 
 describe('miniapps', () => {
+  // Apps run only once reviewed and published (see the review tests below).
+  beforeEach(() => ['teeth', 'water', 'mood'].forEach((id) => publishForTest(id)));
+
   it('requires authentication', async () => {
     await request(app).get('/api/miniapps').expect(401);
     await request(app).get('/api/miniapps/apps/teeth/data').expect(401);
@@ -26,6 +30,15 @@ describe('miniapps', () => {
         folders: {},
       },
       apps: {},
+      catalog: {
+        teeth: expect.objectContaining({
+          status: 'published',
+          granted: ['app.storage', 'app.widget'],
+        }),
+        water: expect.anything(),
+        mood: expect.anything(),
+      },
+      canReview: false,
     });
   });
 
@@ -180,5 +193,190 @@ describe('miniapps', () => {
       .post('/api/miniapps/wallpaper')
       .attach('image', Buffer.from('not an image'), { filename: 'x.png', contentType: 'image/png' })
       .expect(400);
+  });
+});
+
+const manifest = (version = '1.0.0') => ({
+  name: 'Brush',
+  version,
+  description: 'Teeth brushing',
+  category: 'health',
+  author: 'Claude',
+  reasons: { 'app.storage': 'Keeps your log' },
+  fingerprint: null,
+});
+const decision = (
+  action: 'publish' | 'reject' | 'unpublish',
+  requested: string[],
+  granted: string[] = requested,
+  version = '1.0.0',
+) => ({ action, manifest: manifest(version), requested, granted, note: 'ok' });
+
+describe('miniapp review and permissions', () => {
+  it('keeps an unreviewed app out of reach until a reviewer publishes it', async () => {
+    const { agent } = await signedUpAgent();
+    await agent.put('/api/miniapps/apps/teeth').send({ enabled: true }).expect(403);
+    await agent.put('/api/miniapps/apps/teeth/data').send({ data: 1 }).expect(403);
+    await agent.get('/api/miniapps/apps/teeth/data').expect(403);
+    // Only reviewers see and decide reviews.
+    await agent.get('/api/miniapps/review').expect(403);
+    await agent
+      .post('/api/miniapps/review/teeth')
+      .send(decision('publish', ['app.storage']))
+      .expect(403);
+
+    const owner = await loggedInAs('superadmin');
+    expect((await owner.agent.get('/api/miniapps').expect(200)).body.state.canReview).toBe(true);
+    // The reviewer can read an unreviewed app's data (to try it), not write it.
+    await owner.agent.get('/api/miniapps/apps/teeth/data').expect(200);
+    await owner.agent.put('/api/miniapps/apps/teeth/data').send({ data: 1 }).expect(403);
+    const res = await owner.agent
+      .post('/api/miniapps/review/teeth')
+      .send(decision('publish', ['app.storage', 'app.widget'], ['app.storage']))
+      .expect(200);
+    expect(res.body.review).toMatchObject({
+      appId: 'teeth',
+      status: 'published',
+      version: '1.0.0',
+      granted: ['app.storage'],
+    });
+    expect(res.body.review.history[0]).toMatchObject({ action: 'published', note: 'ok' });
+
+    await agent.put('/api/miniapps/apps/teeth').send({ enabled: true }).expect(200);
+    await agent
+      .put('/api/miniapps/apps/teeth/data')
+      .send({ data: { n: 1 } })
+      .expect(200);
+    // The widget wasn't granted.
+    await agent.put('/api/miniapps/apps/teeth').send({ onHome: true }).expect(403);
+  });
+
+  it('grants only declared, known permissions', async () => {
+    const owner = await loggedInAs('superadmin');
+    await owner.agent
+      .post('/api/miniapps/review/teeth')
+      .send(decision('publish', ['app.storage'], ['app.storage', 'kernel.appData']))
+      .expect(400);
+    await owner.agent
+      .post('/api/miniapps/review/teeth')
+      .send(decision('publish', ['app.storage', 'root.everything']))
+      .expect(400);
+    await owner.agent
+      .post('/api/miniapps/review/teeth')
+      .send({ ...decision('publish', ['app.storage']), manifest: manifest('one') })
+      .expect(400);
+  });
+
+  it('takes an app out of the Store and back without touching anyone’s data or screen', async () => {
+    const owner = await loggedInAs('superadmin');
+    const { agent } = await signedUpAgent();
+    await owner.agent
+      .post('/api/miniapps/review/teeth')
+      .send(decision('publish', ['app.storage', 'app.widget']))
+      .expect(200);
+    await agent.put('/api/miniapps/apps/teeth').send({ enabled: true, onHome: true }).expect(200);
+    await agent
+      .put('/api/miniapps/apps/teeth/data')
+      .send({ data: { kept: true } })
+      .expect(200);
+
+    await owner.agent
+      .post('/api/miniapps/review/teeth')
+      .send(decision('unpublish', ['app.storage']))
+      .expect(200);
+    await agent
+      .put('/api/miniapps/apps/teeth/data')
+      .send({ data: { lost: true } })
+      .expect(403);
+    let state = (await agent.get('/api/miniapps').expect(200)).body.state;
+    expect(state.catalog.teeth.status).toBe('unpublished');
+    expect(state.apps.teeth).toMatchObject({ enabled: true, onHome: true, hasData: true });
+
+    await owner.agent
+      .post('/api/miniapps/review/teeth')
+      .send(decision('publish', ['app.storage', 'app.widget']))
+      .expect(200);
+    state = (await agent.get('/api/miniapps').expect(200)).body.state;
+    expect(state.apps.teeth).toMatchObject({ enabled: true, onHome: true });
+    expect((await agent.get('/api/miniapps/apps/teeth/data').expect(200)).body.data).toEqual({
+      kept: true,
+    });
+  });
+
+  it('turning down an update keeps the approved version in the Store', async () => {
+    const owner = await loggedInAs('superadmin');
+    await owner.agent
+      .post('/api/miniapps/review/teeth')
+      .send(decision('publish', ['app.storage']))
+      .expect(200);
+    const res = await owner.agent
+      .post('/api/miniapps/review/teeth')
+      .send(decision('reject', ['app.storage', 'kernel.appData'], [], '1.1.0'))
+      .expect(200);
+    expect(res.body.review).toMatchObject({
+      status: 'published',
+      version: '1.0.0',
+      decidedVersion: '1.1.0',
+      granted: ['app.storage'],
+    });
+    const fresh = await owner.agent
+      .post('/api/miniapps/review/water')
+      .send(decision('reject', ['app.storage']))
+      .expect(200);
+    expect(fresh.body.review.status).toBe('rejected');
+    await owner.agent.post('/api/miniapps/review/mood').send(decision('unpublish', [])).expect(404);
+  });
+
+  it('opens each gateway only with its permission', async () => {
+    const owner = await loggedInAs('superadmin');
+    const { agent } = await signedUpAgent();
+    const publish = (id: string, perms: string[]) =>
+      owner.agent.post(`/api/miniapps/review/${id}`).send(decision('publish', perms)).expect(200);
+    await publish('stats', ['app.storage', 'system.usage.miniapps', 'system.apps']);
+    await publish('plain', ['app.storage']);
+    for (const id of ['stats', 'plain'])
+      await agent.put(`/api/miniapps/apps/${id}`).send({ enabled: true }).expect(200);
+    const q = { from: '2026-12-01', to: '2026-12-05' };
+
+    const usage = await agent
+      .get('/api/miniapps/apps/stats/gateway/usage/miniapps')
+      .query(q)
+      .expect(200);
+    expect(usage.body.usage).toMatchObject({ totals: [], days: [] });
+    const apps = await agent.get('/api/miniapps/apps/stats/gateway/apps').expect(200);
+    expect(apps.body.apps).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'plain', installed: true, status: 'published' }),
+      ]),
+    );
+
+    const denied = await agent
+      .get('/api/miniapps/apps/plain/gateway/usage/miniapps')
+      .query(q)
+      .expect(403);
+    expect(denied.body.error.code).toBe('MINIAPP_PERMISSION');
+    await agent.get('/api/miniapps/apps/plain/gateway/profile').expect(403);
+    await agent.get('/api/miniapps/apps/stats/gateway/data/plain').expect(403);
+    // Only a reviewer may try an app in review, and a trial never writes.
+    await agent.get('/api/miniapps/apps/plain/gateway/profile?preview=1').expect(400);
+    const tried = await owner.agent
+      .get('/api/miniapps/apps/newapp/gateway/profile?preview=1')
+      .expect(200);
+    expect(tried.body.displayName).toBeTruthy();
+    await owner.agent
+      .put('/api/miniapps/apps/newapp/gateway/data/plain?preview=1')
+      .send({ data: 1 })
+      .expect(403);
+
+    // Taken off the screen: no gateway, even with the permission.
+    await agent.put('/api/miniapps/apps/stats').send({ enabled: false }).expect(200);
+    await agent.get('/api/miniapps/apps/stats/gateway/apps').expect(403);
+  });
+
+  it('lists every permission by tier', async () => {
+    const { agent } = await signedUpAgent();
+    const { body } = await agent.get('/api/miniapps/permissions').expect(200);
+    expect(Object.keys(body.tiers)).toEqual(['normal', 'sensitive', 'system', 'kernel']);
+    expect(body.permissions.map((p: { id: string }) => p.id)).toContain('system.usage.miniapps');
   });
 });

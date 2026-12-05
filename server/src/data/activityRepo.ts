@@ -16,6 +16,8 @@ export interface ActivityDayRecord {
   sections?: Record<string, SectionDayRecord>;
   /** Ids of the items each action (`UsageAction`) was done to that day; each id once. */
   actions?: Record<string, string[]>;
+  /** Time and visits per place in the miniapps area (`MiniappPlace`). */
+  miniapps?: Record<string, SectionDayRecord>;
 }
 
 export interface SectionDayRecord {
@@ -46,6 +48,10 @@ export interface ActivityMetaRecord {
   sectionsSince?: string | null;
   /** All-time counts per action. */
   actions?: Record<string, number>;
+  /** All-time time and visits per place in the miniapps area. */
+  miniapps?: Record<string, SectionDayRecord>;
+  /** Start of the first stretch recorded with a miniapps place. */
+  miniappsSince?: string | null;
   /** The latest sessions, oldest first; times in ms since the epoch (server clock). */
   recentSessions: { startedAt: number; lastAt: number; seconds: number }[];
   /** Stretches counted in the last few minutes (ms, merged), so overlapping time counts once. */

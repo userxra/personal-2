@@ -46,11 +46,14 @@ Secrets (JWT secrets, service account key) live only in `server/.env`, the key f
 - Fakes cannot reveal real Firestore problems (indexes, transaction limits, query semantics).
 - UI QA approach used so far: run the API with the data layer redirected to the in-memory fakes and the Vite app on spare ports (e.g. 4100/5273) so the owner's own 4000/5173 servers and real data are untouched, then drive it with a headless browser at ~390px and ~1440px. That tooling lives outside the repo.
 - Login and the general API are rate limited; automated browser runs should sign in once and reuse the session.
+- Miniapps need a review decision before they run: on an empty data set (fakes, a new Firebase project) nothing is in the Store until an admin publishes it in Store → Review. Server tests publish apps with `publishForTest` (`memory3.ts`).
+- In the dev server, open a miniapp by navigating inside the app: loading `/miniapps/<id>` by address returns the app's source file (Vite serves `client/miniapps/` at that path).
 
 ## Deploy
 
 - **Render** (`render.yaml`): root dir `server`, build `npm ci && npm run build`, start `npm start`, health check `/api/health`.
 - **Netlify** (`netlify.toml`): base `client`, build `npm run build`, publish `dist`, Node 20, SPA fallback, `/api/*` proxy. The Render host in `netlify.toml` is hardcoded.
+- After deploying a new or changed miniapp (new `version`, or more permissions), open Store → Review and decide; until then a new app is hidden and a changed one keeps running as approved.
 - SSE through Netlify's proxy may drop long-lived connections; fallback is `VITE_API_URL` pointing at Render with `COOKIE_SAMESITE=none` (see README).
 
 ## Keeping docs accurate

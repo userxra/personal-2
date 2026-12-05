@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { CornerDownLeft, RotateCcw, Trophy } from 'lucide-react';
-import { cn, useAppData, useToast } from '@miniapp/sdk';
+import { cn, useAppData, useToast, useView } from '@miniapp/sdk';
 import { getDevice, useDevice } from './device';
 import { RunsPage } from './Runs';
 import { Stats } from './Stats';
@@ -57,6 +57,7 @@ function Loaded({
   const toast = useToast();
   const device = useDevice();
   const [view, setView] = useState<'main' | 'all'>('main');
+  useView(view === 'all' ? 'runs' : null);
   // Start on this device's own stats when it has any runs, else on everything.
   const [filter, setFilter] = useState<Filter>(() =>
     inFilter(data.sessions, getDevice()).length ? getDevice() : 'all',

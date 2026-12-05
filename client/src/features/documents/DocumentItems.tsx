@@ -9,7 +9,7 @@ import { cn } from '../../lib/cn';
 import { formatAgo } from '../../lib/dates';
 import { fileKind, formatSize } from './api';
 import { FileThumb, FolderGlyph } from './FileIcons';
-import { SORT_LABEL, type ItemKey, type Sort, type SortKey } from './folderTree';
+import { reservedNote, SORT_LABEL, type ItemKey, type Sort, type SortKey } from './folderTree';
 
 export type Entry =
   | { kind: 'folder'; key: ItemKey; folder: DocumentFolder }
@@ -303,7 +303,9 @@ function FolderTile({
   if (entry.kind !== 'folder') return null;
   const where = h.locate?.(entry.folder.parentId);
   const bytes = h.folderBytes?.(entry.folder.id);
-  const note = where ?? (bytes === undefined ? undefined : formatSize(bytes));
+  const size = bytes === undefined ? undefined : formatSize(bytes);
+  const kept = reservedNote(entry.folder);
+  const note = where ?? (kept ? [kept, size].filter(Boolean).join(' · ') : size);
   return (
     <li
       draggable

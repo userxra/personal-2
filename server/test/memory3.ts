@@ -12,6 +12,7 @@ import type { ScannedDoc, StatCollection, StatsMeta } from '../src/data/statsRep
 import type { VaultItemRecord } from '../src/data/vaultRepo.js';
 import type { EntryKeyRecord, PinDeviceRecord } from '../src/data/entryLockRepo.js';
 import type { MiniappRecord } from '../src/data/miniappRepo.js';
+import type { CatalogRecord } from '../src/data/miniappCatalogRepo.js';
 import { bucket, byDesc, clone, newId, page, stores } from './memory.js';
 
 // ---------------------------------------------------------------- money ideas
@@ -488,3 +489,48 @@ export const miniappRepo = {
     if (cur) miniapps(uid).set(appId, { ...cur, json: null, hasData: false, dataUpdatedAt: null });
   },
 };
+
+// ---------------------------------------------------------------- miniapp catalog (global)
+const catalog = stores.miniappCatalog as Map<string, CatalogRecord>;
+
+export const miniappCatalogRepo = {
+  async listAll() {
+    return new Map([...catalog].map(([k, v]) => [k, clone(v)]));
+  },
+  async get(appId: string) {
+    const r = catalog.get(appId);
+    return r ? clone(r) : null;
+  },
+  async decide(appId: string, build: (current: CatalogRecord | null) => CatalogRecord) {
+    const next = build(catalog.has(appId) ? clone(catalog.get(appId)!) : null);
+    catalog.set(appId, clone(next));
+    return clone(next);
+  },
+};
+
+/** Test helper: an app reviewed and published with these permissions. */
+export function publishForTest(
+  appId: string,
+  granted: CatalogRecord['granted'] = ['app.storage', 'app.widget'],
+) {
+  const at = new Date().toISOString();
+  catalog.set(appId, {
+    status: 'published',
+    version: '1.0.0',
+    decidedVersion: '1.0.0',
+    requested: granted,
+    granted,
+    reviewedAt: at,
+    note: '',
+    manifest: {
+      name: appId,
+      version: '1.0.0',
+      description: '',
+      category: 'utilities',
+      author: 'test',
+      reasons: {},
+      fingerprint: null,
+    },
+    history: [],
+  });
+}

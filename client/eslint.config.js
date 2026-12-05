@@ -38,6 +38,47 @@ export default tseslint.config(
           ],
         },
       ],
+      // It reaches the network, storage and the site only through the toolkit, behind the
+      // permissions a reviewer granted (miniapps/README.md, "Permissions").
+      'no-restricted-globals': [
+        'error',
+        ...[
+          'fetch',
+          'XMLHttpRequest',
+          'WebSocket',
+          'EventSource',
+          'localStorage',
+          'sessionStorage',
+          'indexedDB',
+          'caches',
+          'eval',
+          'importScripts',
+        ].map((name) => ({
+          name,
+          message: 'Miniapps use the toolkit (@miniapp/sdk) for data and never this directly.',
+        })),
+      ],
+      'no-restricted-properties': [
+        'error',
+        ...[
+          ['document', 'cookie'],
+          ['navigator', 'sendBeacon'],
+          ['navigator', 'serviceWorker'],
+          ['window', 'open'],
+          ['window', 'fetch'],
+          ['window', 'localStorage'],
+          ['window', 'sessionStorage'],
+          ['window', 'indexedDB'],
+          ['globalThis', 'fetch'],
+          ['self', 'fetch'],
+        ].map(([object, property]) => ({
+          object,
+          property,
+          message: 'Miniapps use the toolkit (@miniapp/sdk) and never this directly.',
+        })),
+      ],
+      'no-new-func': 'error',
+      'no-implied-eval': 'error',
     },
   },
   // …and the site never imports a miniapp's code (the registry finds them by itself).

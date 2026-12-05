@@ -430,6 +430,22 @@ export interface DocumentFolder {
   parentId: string | null;
   createdAt: string;
   updatedAt: string;
+  /**
+   * A folder the app manages: `entries` (the top "Entries" folder), `entries:<kind>` (its
+   * Journal, Writing and Ideas folders) or `<kind>:<entry id>` (one entry's attachments). Such
+   * folders can't be renamed or moved in Documents (they follow their entry); null otherwise.
+   */
+  reservedFor: string | null;
+}
+
+/** Files uploaded into an entry: they live in its own folder in Documents. */
+export interface EntryAttachments {
+  /** The entry's folder (Entries / Journal / <title>), null until the first upload. */
+  folder: DocumentFolder | null;
+  /** Oldest first (the order they were attached). */
+  items: DocumentFile[];
+  /** What one entry may hold. */
+  limits: { files: number; bytes: number; fileBytes: number };
 }
 
 export interface CreateFolderRequest {
@@ -924,6 +940,7 @@ export type UsageSection =
   | 'projects'
   | 'library'
   | 'documents'
+  | 'miniapps'
   | 'profile'
   | 'settings'
   | 'other';
@@ -1033,6 +1050,38 @@ export interface ActivityBeat {
    * or switching back to this tab soon after never does.
    */
   visit?: boolean;
+  /**
+   * Only in the `miniapps` section: where in it (see `MiniappPlace`). The profile shows the
+   * section as a whole; this detail is only for miniapps granted `system.usage.miniapps`.
+   */
+  place?: MiniappPlace;
+  /** The stretch begins a visit to `place` (arriving there from anywhere else). */
+  placeVisit?: boolean;
+}
+
+/**
+ * A place in the miniapps area: `screen` (the icons), `store`, `store:<app>` (an app's Store
+ * page), `wallpaper`, `review`, `review:<app>`, `app:<app>` (inside an app) and
+ * `app:<app>:<view>` (a part of an app that names itself with the toolkit's `useView`).
+ */
+export type MiniappPlace = string;
+
+/** Time and visits recorded in one place of the miniapps area. */
+export interface MiniappPlaceUsage {
+  place: MiniappPlace;
+  seconds: number;
+  visits: number;
+  lastAt: string | null;
+}
+
+/** Time in the miniapps area by place: all time, and day by day for a range. */
+export interface MiniappUsage {
+  /** When places started being recorded; null until then. */
+  since: string | null;
+  totals: MiniappPlaceUsage[];
+  from: LocalDate;
+  to: LocalDate;
+  days: { date: LocalDate; places: { place: MiniappPlace; seconds: number; visits: number }[] }[];
 }
 
 export interface ActivityRequest {
@@ -1076,6 +1125,104 @@ export interface MiniappInstall {
 export interface MiniappState {
   settings: MiniappSettings;
   apps: Record<string, MiniappInstall>;
+  /** Review decisions by app id (apps with none are waiting for their first review). */
+  catalog: Record<string, MiniappCatalogEntry>;
+  /** The signed-in account may review apps (admin roles; decided in permissions.ts). */
+  canReview: boolean;
+}
+
+// ---------------------------------------------------------------- Miniapp permissions
+/**
+ * What a miniapp may do, like an operating system's permissions. Each belongs to a tier:
+ * - `normal`: inside the app's own box (its data, its icon, its widget).
+ * - `sensitive`: reads something about the owner from outside the app.
+ * - `system`: reads what the site records about itself (other apps, time spent).
+ * - `kernel`: reaches into other apps and changes them.
+ * The list and the rules are in server/src/permissions.ts (`MINIAPP_PERMISSIONS`).
+ */
+export type MiniappPermission =
+  | 'app.storage'
+  | 'app.widget'
+  | 'app.badge'
+  | 'app.liveIcon'
+  | 'app.fullScreen'
+  | 'app.notify'
+  | 'account.profile'
+  | 'system.apps'
+  | 'system.usage.miniapps'
+  | 'kernel.appData';
+
+export type MiniappPermissionTier = 'normal' | 'sensitive' | 'system' | 'kernel';
+
+export interface MiniappPermissionInfo {
+  id: MiniappPermission;
+  tier: MiniappPermissionTier;
+  /** "Save its own data". */
+  label: string;
+  /** What granting it allows, in a sentence or two. */
+  description: string;
+}
+
+/**
+ * - `published`: in the Store with the permissions granted.
+ * - `rejected`: turned down at review (never published, or a new version turned down while
+ *   the earlier approval stays in force: see `version`).
+ * - `unpublished`: taken out of the Store (and off every screen) by the reviewer.
+ */
+export type MiniappReviewStatus = 'published' | 'rejected' | 'unpublished';
+
+/** What everyone sees of a review: enough to know whether an app may run, and with what. */
+export interface MiniappCatalogEntry {
+  status: MiniappReviewStatus;
+  /** The version approved (null if no version ever was). */
+  version: string | null;
+  /** What that version asked for. */
+  requested: MiniappPermission[];
+  /** What was granted (only these work, whatever the app asks for). */
+  granted: MiniappPermission[];
+  reviewedAt: string;
+  /** The version the last decision was about (a turned-down update differs from `version`). */
+  decidedVersion: string;
+}
+
+/** What the app said about itself when it was reviewed. */
+export interface MiniappManifestSnapshot {
+  name: string;
+  version: string;
+  description: string;
+  category: string;
+  author: string;
+  /** Why it asks for each permission, in its own words. */
+  reasons: Partial<Record<MiniappPermission, string>>;
+  /** SHA-256 of its source files when reviewed (shows code changed under the same version). */
+  fingerprint: string | null;
+}
+
+export interface MiniappReviewEvent {
+  at: string;
+  /** Who decided (user id). */
+  by: string;
+  action: 'published' | 'rejected' | 'unpublished' | 'permissions';
+  version: string;
+  granted: MiniappPermission[];
+  note: string;
+}
+
+/** The full record of an app's review (reviewers only). */
+export interface MiniappReview extends MiniappCatalogEntry {
+  appId: string;
+  note: string;
+  manifest: MiniappManifestSnapshot;
+  history: MiniappReviewEvent[];
+}
+
+export interface MiniappReviewDecision {
+  action: 'publish' | 'reject' | 'unpublish';
+  manifest: MiniappManifestSnapshot;
+  requested: MiniappPermission[];
+  /** For `publish`: what to grant (a subset of `requested`). */
+  granted: MiniappPermission[];
+  note: string;
 }
 
 /** A miniapp's own saved data: any JSON it chooses. */

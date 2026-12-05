@@ -12,7 +12,8 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import type { DocumentFile } from '../../../../shared/types';
+import { Link } from 'react-router-dom';
+import type { DocumentFile, Ref } from '../../../../shared/types';
 import { Button, IconButton } from '../../components/ui/Button';
 import { controlClass } from '../../components/ui/Field';
 import { Dialog } from '../../components/ui/Dialog';
@@ -22,6 +23,7 @@ import { useToast } from '../../context/ToastContext';
 import { errorMessage } from '../../lib/apiFetch';
 import { cn } from '../../lib/cn';
 import { formatAgo } from '../../lib/dates';
+import { hrefFor } from '../../lib/routes';
 import { LinksPanel } from '../links/LinksPanel';
 import {
   fileKind,
@@ -33,7 +35,7 @@ import {
 } from './api';
 import { FolderGlyph } from './FileIcons';
 import { FileMetadata } from './ItemMetadata';
-import { locationLabel, type FolderTree } from './folderTree';
+import { entryOfFolder, locationLabel, type FolderTree } from './folderTree';
 
 interface PreviewProps {
   id: string | null;
@@ -238,6 +240,7 @@ function Panel({
             <div className="px-5 pb-10 pt-4">
               <Details
                 doc={d}
+                entry={entryOfFolder(d.folderId ? tree.byId.get(d.folderId) : undefined)}
                 location={locationLabel(tree, d.folderId)}
                 onSave={save}
                 onMove={() => onMove(d)}
@@ -312,12 +315,15 @@ function Preview({ doc }: { doc: DocumentFile }) {
 
 function Details({
   doc,
+  entry,
   location,
   onSave,
   onMove,
   onShowFolder,
 }: {
   doc: DocumentFile;
+  /** The entry this file is attached to (it is in that entry's folder). */
+  entry: Ref | null;
   location: string;
   onSave: (patch: { name?: string }) => void;
   onMove: () => void;
@@ -354,6 +360,14 @@ function Details({
           </Button>
         </div>
       </div>
+      {entry && (
+        <p className="text-sm text-ink-muted">
+          Attached to an entry.{' '}
+          <Link to={hrefFor(entry.type, entry.id)} className="text-accent hover:underline">
+            Open the entry
+          </Link>
+        </p>
+      )}
       <p className="text-2xs text-ink-faint">
         {fileKind(doc.mime, doc.name)} · {formatSize(doc.size)} · uploaded{' '}
         {formatAgo(doc.createdAt)}

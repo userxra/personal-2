@@ -383,3 +383,58 @@ describe('the Private Vault', () => {
     expect(JSON.stringify(await rangeOf(agent, date, date))).not.toContain('vault');
   });
 });
+
+describe('the miniapps area', () => {
+  it('counts as one section on the profile and keeps its places apart', async () => {
+    const { agent, user } = await signedUpAgent();
+    const ctx = { userId: user.id };
+    const at = (place: string, seconds: number, agoMs: number, placeVisit = false) => ({
+      ...beat('miniapps', seconds, agoMs),
+      place,
+      ...(placeVisit && { placeVisit: true }),
+    });
+    await recordActivity(
+      ctx,
+      [
+        { ...at('screen', 20, 5 * MIN, true), visit: true },
+        at('app:teeth', 60, 4 * MIN, true),
+        at('app:teeth:history', 30, 3 * MIN, true),
+        at('app:teeth', 10, 2 * MIN, true),
+        at('store:speed-write', 15, MIN, true),
+      ],
+      NOW,
+    );
+    const profile = await profileOf(agent);
+    expect(sectionOf(profile, 'miniapps')).toMatchObject({ seconds: 135, visits: 1 });
+    // The profile's own data says nothing about which app.
+    expect(JSON.stringify(profile)).not.toContain('teeth');
+    expect(JSON.stringify(await rangeOf(agent, DATE, DATE))).not.toContain('teeth');
+
+    const { miniappUsage } = await import('../src/services/activityService.js');
+    const usage = await miniappUsage(ctx, DATE, DATE);
+    expect(usage.totals).toEqual([
+      expect.objectContaining({ place: 'app:teeth', seconds: 70, visits: 2 }),
+      expect.objectContaining({ place: 'app:teeth:history', seconds: 30, visits: 1 }),
+      expect.objectContaining({ place: 'screen', seconds: 20, visits: 1 }),
+      expect.objectContaining({ place: 'store:speed-write', seconds: 15, visits: 1 }),
+    ]);
+    expect(usage.days).toHaveLength(1);
+    expect(usage.since).not.toBeNull();
+
+    // A recount rebuilds the places from the days.
+    await agent.post('/api/me/profile/recount').expect(200);
+    expect((await miniappUsage(ctx, DATE, DATE)).totals[0]).toMatchObject({
+      place: 'app:teeth',
+      seconds: 70,
+    });
+  });
+
+  it('refuses malformed places', async () => {
+    const { agent } = await signedUpAgent();
+    for (const place of ['app:', 'app:Teeth', 'elsewhere', 'app:teeth:a:b'])
+      await agent
+        .post('/api/me/activity')
+        .send({ beats: [{ ...beat('miniapps', 5), place }] })
+        .expect(400);
+  });
+});

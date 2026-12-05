@@ -7,6 +7,7 @@ import { validate } from '../middleware/validate.js';
 import { requirePermission } from '../permissions.js';
 import {
   MAX_RANGE_DAYS,
+  MINIAPP_PLACE,
   recordActivity,
   USAGE_SECTIONS,
   usageRange,
@@ -137,6 +138,8 @@ const activityBody = z
             // 'vault' only from tabs of an earlier version; that time is dropped.
             section: z.enum([...USAGE_SECTIONS, 'vault']).optional(),
             visit: z.boolean().optional(),
+            place: z.string().regex(MINIAPP_PLACE).optional(),
+            placeVisit: z.boolean().optional(),
           })
           .strict(),
       )

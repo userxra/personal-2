@@ -1,0 +1,89 @@
+import type {
+  MiniappCatalogEntry,
+  MiniappPermission,
+  MiniappState,
+} from '../../../../shared/types';
+import type { MiniappDefinition } from './sdk/types';
+
+/**
+ * What review decided about an app in this build:
+ * - `published`: in the Store, runs with what was granted.
+ * - `update`: in the Store, but this build is a newer version (or asks for more) than the one
+ *   approved: it runs with the earlier grants while the update waits for review.
+ * - `waiting`: never reviewed: not in the Store, not on any screen.
+ * - `rejected`, `unpublished`: turned down, or taken out of the Store.
+ */
+export type AppStatus = 'published' | 'update' | 'waiting' | 'rejected' | 'unpublished';
+
+export const requestedOf = (def: MiniappDefinition) =>
+  Object.keys(def.permissions) as MiniappPermission[];
+
+export function entryOf(
+  def: MiniappDefinition,
+  state: MiniappState | undefined,
+): MiniappCatalogEntry | null {
+  return state?.catalog[def.id] ?? null;
+}
+
+export function statusOf(def: MiniappDefinition, state: MiniappState | undefined): AppStatus {
+  const e = entryOf(def, state);
+  if (!e) return 'waiting';
+  if (e.status !== 'published') return e.status;
+  const asksMore = requestedOf(def).some((p) => !e.requested.includes(p));
+  return e.version !== def.version || asksMore ? 'update' : 'published';
+}
+
+/** May run at all (it is in the Store). */
+export const isLive = (def: MiniappDefinition, state: MiniappState | undefined) =>
+  entryOf(def, state)?.status === 'published';
+
+/** What it was granted and still asks for (nothing unless it is in the Store). */
+export function grantsOf(
+  def: MiniappDefinition,
+  state: MiniappState | undefined,
+): Set<MiniappPermission> {
+  const e = entryOf(def, state);
+  if (e?.status !== 'published') return new Set();
+  const asked = new Set(requestedOf(def));
+  return new Set(e.granted.filter((p) => asked.has(p)));
+}
+
+export const may = (
+  def: MiniappDefinition,
+  state: MiniappState | undefined,
+  permission: MiniappPermission,
+) => grantsOf(def, state).has(permission);
+
+/**
+ * Waiting for a reviewer's decision: never reviewed, or this build's version (or what it asks
+ * for) hasn't been decided on yet. Apps taken out of the Store wait for nothing.
+ */
+export function needsReview(def: MiniappDefinition, state: MiniappState | undefined): boolean {
+  const e = entryOf(def, state);
+  if (!e) return true;
+  if (e.status === 'unpublished') return false;
+  if (e.decidedVersion !== def.version) return true;
+  return e.status === 'published' && requestedOf(def).some((p) => !e.requested.includes(p));
+}
+
+/**
+ * Where an app stands in Review (reviewers see the full record):
+ * - `new`: never reviewed, or turned down and sent again with a new version.
+ * - `update`: in the Store, and this build has a newer version or asks for more.
+ * - `update-rejected`: that update was turned down; the approved version stays.
+ * - `published`, `rejected`, `unpublished`: as decided.
+ */
+export type ReviewState =
+  'new' | 'update' | 'update-rejected' | 'published' | 'rejected' | 'unpublished';
+
+export function reviewStateOf(
+  def: MiniappDefinition,
+  e: MiniappCatalogEntry | null | undefined,
+): ReviewState {
+  if (!e) return 'new';
+  if (e.status === 'unpublished') return 'unpublished';
+  if (e.status === 'rejected') return e.decidedVersion === def.version ? 'rejected' : 'new';
+  const asksMore = requestedOf(def).some((p) => !e.requested.includes(p));
+  if (e.version === def.version && !asksMore) return 'published';
+  return e.decidedVersion === def.version && !asksMore ? 'update-rejected' : 'update';
+}

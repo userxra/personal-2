@@ -1,13 +1,25 @@
 import type { ReactNode } from 'react';
+import { useCallback, useContext } from 'react';
 import { useToast as useSiteToast } from '../../../context/ToastContext';
 import { cn } from '../../../lib/cn';
+import { deny, MiniappContext } from './context';
 
 export { Button, IconButton } from '../../../components/ui/Button';
 export { cn };
 
-/** Short messages at the bottom of the screen, optionally with one action ("Undo"). */
+/**
+ * Short messages at the bottom of the screen, optionally with one action ("Undo"). Needs
+ * `app.notify`; without it nothing is shown.
+ */
 export function useToast() {
-  return useSiteToast();
+  const site = useSiteToast();
+  const app = useContext(MiniappContext);
+  const allowed = !app || app.grants.has('app.notify');
+  const id = app?.definition.id ?? '';
+  return useCallback(
+    (t: Parameters<typeof site>[0]) => (allowed ? site(t) : deny(id, 'app.notify')),
+    [site, allowed, id],
+  );
 }
 
 /** A plain card in the site's style. */

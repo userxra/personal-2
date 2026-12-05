@@ -4,7 +4,7 @@ import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import type { MiniappData } from '../../../../../shared/types';
 import { ApiError, apiFetch } from '../../../lib/apiFetch';
 import { readJSON, removeKey, writeJSON } from '../../../lib/storage';
-import { useMiniapp } from './context';
+import { deny, useMiniapp } from './context';
 import type { MiniappDefinition } from './types';
 
 /**
@@ -144,26 +144,37 @@ export interface AppData<T> {
   error: unknown;
 }
 
-/** This miniapp's own data, synced to the account. */
+/**
+ * This miniapp's own data, synced to the account. Needs `app.storage`: without it the app sees
+ * its `initialData` and nothing is saved. In a reviewer's trial run it starts from the saved
+ * data and changes stay on screen only.
+ */
 export function useAppData<T>(): AppData<T> {
-  const { definition } = useMiniapp();
+  const { definition, grants, trial } = useMiniapp();
   const def = definition as MiniappDefinition<T> & MiniappDefinition;
+  const allowed = grants.has('app.storage');
   const qc = useQueryClient();
+  const trialKey = ['miniapps', 'trial', def.id] as const;
   const q = useQuery({
-    queryKey: keyOf(def.id),
-    queryFn: () => fetchData(def),
+    queryKey: trial ? trialKey : keyOf(def.id),
+    queryFn: trial
+      ? () => apiFetch<MiniappData>(`/miniapps/apps/${def.id}/data`)
+      : () => fetchData(def),
     // Shown at once from the cache, then checked with the server each time the app opens, so a
-    // change made on another device shows up.
-    staleTime: 0,
+    // change made on another device shows up. A trial keeps its own copy until it ends.
+    staleTime: trial ? Infinity : 0,
+    gcTime: trial ? 0 : undefined,
+    enabled: allowed,
   });
   useEffect(() => {
-    if (q.isSuccess) restorePending(qc, def);
-  }, [q.isSuccess, qc, def]);
+    if (q.isSuccess && !trial) restorePending(qc, def);
+  }, [q.isSuccess, qc, def, trial]);
   useEffect(() => {
+    if (trial || !allowed) return;
     const retry = () => schedule(qc, def, 0);
     window.addEventListener('online', retry);
     return () => window.removeEventListener('online', retry);
-  }, [qc, def]);
+  }, [qc, def, trial, allowed]);
 
   const e = engineOf(def.id);
   const isSaving = useSyncExternalStore(
@@ -179,6 +190,16 @@ export function useAppData<T>(): AppData<T> {
 
   const update = useCallback(
     (fn: (prev: T) => T) => {
+      if (trial) {
+        // On screen only: a trial run never saves.
+        qc.setQueryData<MiniappData>(trialKey, (d) => ({
+          data: (fn as Updater)(d?.data ?? def.initialData),
+          rev: d?.rev ?? 0,
+          updatedAt: d?.updatedAt ?? null,
+        }));
+        return;
+      }
+      if (!allowed) return deny(def.id, 'app.storage');
       const eng = engineOf(def.id);
       const updater = fn as Updater;
       eng.pending.push(updater);
@@ -191,13 +212,15 @@ export function useAppData<T>(): AppData<T> {
       setSaving(eng, true);
       schedule(qc, def);
     },
-    [qc, def],
+    // trialKey is derived from def.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [qc, def, trial, allowed],
   );
 
   return {
     data: (q.data?.data ?? def.initialData) as T,
     update,
-    isLoading: q.isLoading,
+    isLoading: allowed && q.isLoading,
     isSaving,
     error: q.error,
   };

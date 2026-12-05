@@ -1,4 +1,4 @@
-import type { DocumentFile, DocumentFolder } from '../../../../shared/types';
+import type { DocumentFile, DocumentFolder, Ref } from '../../../../shared/types';
 import { fileKind } from './api';
 
 export interface FolderTree {
@@ -9,6 +9,18 @@ export interface FolderTree {
   path: (id: string | null) => DocumentFolder[];
   /** True if `id` is `ancestorId` or sits anywhere below it. */
   isWithin: (id: string | null, ancestorId: string) => boolean;
+}
+
+/** The entry a reserved folder holds the attachments of (`journal:<id>`…), else null. */
+export function entryOfFolder(f: Pick<DocumentFolder, 'reservedFor'> | undefined): Ref | null {
+  const m = f?.reservedFor?.match(/^(journal|writing|note):([A-Za-z0-9_-]+)$/);
+  return m ? { type: m[1] as 'journal' | 'writing' | 'note', id: m[2]! } : null;
+}
+
+/** A short note on what a reserved folder is for (null for ordinary folders). */
+export function reservedNote(f: Pick<DocumentFolder, 'reservedFor'> | undefined): string | null {
+  if (!f?.reservedFor) return null;
+  return entryOfFolder(f) ? 'An entry’s attachments' : 'Attachments of entries';
 }
 
 export const byName = (a: string, b: string) =>

@@ -5,14 +5,20 @@ import { Loading } from '../../components/ui/misc';
 import { useConfirm } from '../../context/ConfirmContext';
 import { useToast } from '../../context/ToastContext';
 import { errorMessage } from '../../lib/apiFetch';
+import { entryOf, grantsOf, isLive, requestedOf, statusOf } from './access';
 import { useDeleteData, useMiniappState, useSetInstall, useSetLayout } from './api';
-import { keysToSave, screenTiles, widgetKey } from './layout';
+import { baseKeys, keysToSave, screenTiles, widgetKey } from './layout';
 import { MiniappFrame } from './Frame';
+import { CATEGORY_LABEL } from './labels';
 import { MiniappIcon } from './MiniappIcon';
 import { miniappById } from './registry';
+import { PermissionList } from './review/PermissionList';
 import { MiniappRuntime } from './Runtime';
 
-/** One miniapp's Store page: a large header, get or open it, what it does, its widget. */
+/**
+ * One miniapp's Store page: a large header, get or open it, what it does, what it may do, its
+ * widget and its data.
+ */
 export default function StoreAppPage() {
   const { appId = '' } = useParams();
   const m = miniappById(appId);
@@ -47,9 +53,14 @@ export default function StoreAppPage() {
         onError: (err) => toast({ message: errorMessage(err), tone: 'error' }),
       },
     );
-  const Widget = m.Widget;
+  const live = isLive(m, state.data);
+  const status = statusOf(m, state.data);
+  const grants = grantsOf(m, state.data);
+  const approved = entryOf(m, state.data);
+  // A widget only for an app granted one.
+  const Widget = grants.has('app.widget') ? m.Widget : undefined;
   const visible = screenTiles(state.data).map((t) => t.key);
-  const saved = state.data?.settings.layout ?? null;
+  const saved = baseKeys(state.data);
   const onScreen = visible.includes(widgetKey(m.id));
 
   return (
@@ -60,41 +71,72 @@ export default function StoreAppPage() {
         <div className="min-w-0">
           <h1 className="page-title">{m.name}</h1>
           <p className="mt-1 text-sm text-ink-faint">
-            Miniapp{Widget && ' · Widget'}
-            {enabled && <span className="text-ok"> · On your screen</span>}
+            {CATEGORY_LABEL[m.category]}
+            {Widget && ' · Widget'}
+            {live && enabled && <span className="text-ok"> · On your screen</span>}
+          </p>
+          <p className="mt-0.5 text-xs text-ink-faint">
+            Version {status === 'update' && approved?.version ? approved.version : m.version} · By{' '}
+            {m.author}
           </p>
         </div>
       </div>
 
-      {/* Get / Open */}
-      <div className="mt-6 flex gap-2">
-        {enabled ? (
-          <>
-            <Link
-              to={`/miniapps/${m.id}`}
-              className="inline-flex h-10 flex-1 items-center justify-center rounded bg-accent-strong px-4 text-sm font-medium text-accent-ink hover:bg-accent-strong/85 active:bg-accent-strong/75"
-            >
-              Open
+      {!live && (
+        <p className="mt-6 rounded-md border border-line bg-surface px-4 py-3 text-sm text-ink-muted">
+          {status === 'waiting'
+            ? 'This app is waiting for review and isn’t in the Store yet.'
+            : status === 'rejected'
+              ? 'This app wasn’t approved for the Store.'
+              : 'This app was taken out of the Store.'}
+          {enabled && ' It stays on your account, with its data, and comes back as it was.'}{' '}
+          {state.data?.canReview && (
+            <Link to={`/miniapps/review/${m.id}`} className="text-accent hover:underline">
+              Open it in Review
             </Link>
+          )}
+        </p>
+      )}
+      {status === 'update' && state.data?.canReview && (
+        <p className="mt-6 text-sm text-ink-muted">
+          Version {m.version} is waiting for review.{' '}
+          <Link to={`/miniapps/review/${m.id}`} className="text-accent hover:underline">
+            Review it
+          </Link>
+        </p>
+      )}
+
+      {/* Get / Open */}
+      {live && (
+        <div className="mt-6 flex gap-2">
+          {enabled ? (
+            <>
+              <Link
+                to={`/miniapps/${m.id}`}
+                className="inline-flex h-10 flex-1 items-center justify-center rounded bg-accent-strong px-4 text-sm font-medium text-accent-ink hover:bg-accent-strong/85 active:bg-accent-strong/75"
+              >
+                Open
+              </Link>
+              <Button
+                className="flex-1"
+                onClick={() => change({ enabled: false }, `${m.name} removed from your screen`)}
+              >
+                Remove
+              </Button>
+            </>
+          ) : (
             <Button
+              variant="primary"
               className="flex-1"
-              onClick={() => change({ enabled: false }, `${m.name} removed from your screen`)}
+              busy={setInstall.isPending}
+              onClick={() => change({ enabled: true }, `${m.name} added to your screen`)}
             >
-              Remove
+              Get
             </Button>
-          </>
-        ) : (
-          <Button
-            variant="primary"
-            className="flex-1"
-            busy={setInstall.isPending}
-            onClick={() => change({ enabled: true }, `${m.name} added to your screen`)}
-          >
-            Get
-          </Button>
-        )}
-      </div>
-      {enabled && Widget && (
+          )}
+        </div>
+      )}
+      {live && enabled && Widget && (
         <div className="mt-4 space-y-3">
           <ToggleRow
             checked={!!install?.onHome}
@@ -146,6 +188,12 @@ export default function StoreAppPage() {
         )}
       </section>
 
+      {/* Permissions */}
+      <section className="mt-10">
+        <h2 className="section-label mb-3">What it may do</h2>
+        <PermissionList requested={requestedOf(m)} reasons={m.permissions} granted={grants} />
+      </section>
+
       {/* Widget preview */}
       {Widget && (
         <section className="mt-10">
@@ -164,34 +212,39 @@ export default function StoreAppPage() {
       )}
 
       {/* Data */}
-      {install?.hasData && (
+      {(install?.hasData || m.dataUse) && (
         <section className="mt-10">
-          <h2 className="section-label mb-3">Your data</h2>
-          <p className="text-sm text-ink-muted">
-            Saved to your account
-            {enabled
-              ? '.'
-              : ', and kept while the app is off your screen: getting it again brings it back.'}
-          </p>
-          <button
-            type="button"
-            className="mt-2 text-sm text-bad hover:underline"
-            onClick={async () => {
-              const ok = await confirm({
-                title: `Delete ${m.name}'s data?`,
-                message: 'Everything it saved is deleted for good.',
-                confirmLabel: 'Delete data',
-                danger: true,
-              });
-              if (ok)
-                deleteData.mutate(m.id, {
-                  onSuccess: () => toast({ message: 'Data deleted' }),
-                  onError: (err) => toast({ message: errorMessage(err), tone: 'error' }),
-                });
-            }}
-          >
-            Delete data
-          </button>
+          <h2 className="section-label mb-3">Data</h2>
+          {m.dataUse && <p className="text-sm text-ink-muted">{m.dataUse}</p>}
+          {install?.hasData && (
+            <>
+              <p className="mt-2 text-sm text-ink-muted">
+                Your data is saved to your account
+                {enabled && live
+                  ? '.'
+                  : ', and kept while the app is off your screen: getting it again brings it back.'}
+              </p>
+              <button
+                type="button"
+                className="mt-2 text-sm text-bad hover:underline"
+                onClick={async () => {
+                  const ok = await confirm({
+                    title: `Delete ${m.name}'s data?`,
+                    message: 'Everything it saved is deleted for good.',
+                    confirmLabel: 'Delete data',
+                    danger: true,
+                  });
+                  if (ok)
+                    deleteData.mutate(m.id, {
+                      onSuccess: () => toast({ message: 'Data deleted' }),
+                      onError: (err) => toast({ message: errorMessage(err), tone: 'error' }),
+                    });
+                }}
+              >
+                Delete data
+              </button>
+            </>
+          )}
         </section>
       )}
     </MiniappFrame>
