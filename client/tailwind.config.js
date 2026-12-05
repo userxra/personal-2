@@ -30,6 +30,7 @@ export default {
         ok: token('ok'),
         warn: token('warn'),
         bad: token('bad'),
+        managed: token('managed'),
         'chart-1': token('chart-1'),
         'chart-2': token('chart-2'),
       },

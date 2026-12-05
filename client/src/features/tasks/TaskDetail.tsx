@@ -1,7 +1,8 @@
 import { ChevronLeft, Plus, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { closeParamOverlay } from '../../lib/backClose';
 import type { Subtask, Task, TaskPriority, UpdateTaskRequest } from '../../../../shared/types';
 import { IconButton } from '../../components/ui/Button';
 import { Checkbox } from '../../components/ui/Checkbox';
@@ -21,17 +22,21 @@ import { useDeleteTask, useTask, useUpdateTask } from './api';
 /** Opens for `?task=<id>` on any page, so tasks can be linked to and the back button closes it. */
 export function TaskDetailHost() {
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const id = params.get('task');
   const close = () =>
-    setParams(
-      (p) => {
-        p.delete('task');
-        return p;
-      },
-      { replace: true },
+    closeParamOverlay(location, navigate, () =>
+      setParams(
+        (p) => {
+          p.delete('task');
+          return p;
+        },
+        { replace: true },
+      ),
     );
   return (
-    <Dialog open={!!id} onClose={close} title="Task" hideTitle placement="panel">
+    <Dialog open={!!id} onClose={close} title="Task" hideTitle placement="panel" history={false}>
       {id && <TaskDetail key={id} id={id} onClose={close} />}
     </Dialog>
   );

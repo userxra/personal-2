@@ -72,27 +72,46 @@ export const requirePermission =
     next();
   };
 
-// ---------------------------------------------------------------- reserved folders
+// ---------------------------------------------------------------- managed folders
 
 /**
- * Folders the app manages for an entry's attachments (`reservedFor`, see
- * entryAttachmentService) follow their entry: their names come from it and their place is
- * fixed, so Documents may not rename or move them. Deleting stays the owner's choice (the usual
- * "not empty" question applies), and files inside can be renamed, moved out or deleted freely.
+ * Folders the site manages for something else (`reservedFor`, see reservedFolders.ts):
+ * - containers: `entries`, `entries:<kind>` and `miniapps` (Entries, Journal..., Miniapps);
+ * - owner folders: `<kind>:<entry id>` (an entry's attachments) and `miniapps:<app id>` (a
+ *   miniapp's files).
+ * Documents shows them but can't change them: no renaming, moving or deleting a managed folder,
+ * nothing uploaded, moved or made inside one, and the files in an owner folder can't be renamed,
+ * moved or deleted there (starring and tagging them is fine). Those files are managed by their
+ * entry or miniapp, which go through their own narrow APIs (`managed` in the services).
  */
-export type FolderChange = 'rename' | 'move' | 'delete';
+export type FolderChange = 'rename' | 'move' | 'delete' | 'addInto';
+export type FileChange = 'rename' | 'move' | 'delete' | 'organize';
 
+const CONTAINER_KEYS = /^(entries|entries:[a-z]+|miniapps)$/;
+
+/** The folder holds one entry's or one miniapp's own files. */
+export const isOwnerFolder = (folder: { reservedFor?: string | null } | null | undefined) =>
+  !!folder?.reservedFor && !CONTAINER_KEYS.test(folder.reservedFor);
+
+/** What Documents may do to a folder (internal services pass `managed` and skip this). */
 export function folderChangeAllowed(
   folder: { reservedFor?: string | null },
-  change: FolderChange,
+  _change: FolderChange,
 ): boolean {
-  if (!folder.reservedFor) return true;
-  return change === 'delete';
+  return !folder.reservedFor;
+}
+
+/** What Documents may do to a file in `folder` (null: the top level). */
+export function fileChangeAllowed(
+  folder: { reservedFor?: string | null } | null,
+  change: FileChange,
+): boolean {
+  return change === 'organize' || !isOwnerFolder(folder);
 }
 
 /**
  * An entry's attachments API may touch only files directly inside that entry's own folder,
- * never anything else in Documents.
+ * never anything else in Documents. The same goes for a miniapp and its folder.
  */
 export function entryMayManageFile(
   entryFolder: { id: string } | null,
@@ -100,6 +119,7 @@ export function entryMayManageFile(
 ): boolean {
   return !!entryFolder && file.folderId === entryFolder.id;
 }
+export const miniappMayManageFile = entryMayManageFile;
 
 // ---------------------------------------------------------------- miniapp permissions
 
@@ -127,12 +147,13 @@ export const MINIAPP_TIERS: Record<
   sensitive: {
     rank: 1,
     label: 'Sensitive',
-    description: 'Reads something about you from outside the app.',
+    description:
+      'Reads something about you from outside the app, or keeps files in your Documents.',
   },
   system: {
     rank: 2,
     label: 'System',
-    description: 'Reads what the site records about itself: other apps and time spent.',
+    description: 'Reads what the site records about itself: other apps, time spent, storage.',
   },
   kernel: {
     rank: 3,
@@ -172,6 +193,12 @@ const PERMISSIONS: Record<MiniappPermission, Omit<MiniappPermissionInfo, 'id'>> 
     label: 'Show short messages',
     description: 'Brief notes at the bottom of the screen, with at most one action.',
   },
+  'app.files': {
+    tier: 'sensitive',
+    label: 'Keep files',
+    description:
+      'Uploads files (pictures, say) into its own folder in Documents (Miniapps / its id) and reads them back. It sees no other files, and has a size limit.',
+  },
   'account.profile': {
     tier: 'sensitive',
     label: 'Read your name',
@@ -187,6 +214,18 @@ const PERMISSIONS: Record<MiniappPermission, Omit<MiniappPermissionInfo, 'id'>> 
     label: 'Read time spent in miniapps',
     description:
       'How long you spent where in the miniapps area: on its screen, in the Store and in each app, by day.',
+  },
+  'system.storage': {
+    tier: 'system',
+    label: 'Read storage use',
+    description:
+      'How much space your Documents take and where: your own files, entry attachments, and each miniapp’s data and files (sizes and counts, never contents). The vault isn’t included.',
+  },
+  'kernel.apps': {
+    tier: 'kernel',
+    label: 'Manage other apps',
+    description:
+      'Adds and removes other miniapps from your screen, and deletes their saved data and files.',
   },
   'kernel.appData': {
     tier: 'kernel',

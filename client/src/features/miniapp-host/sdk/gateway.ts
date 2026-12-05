@@ -1,13 +1,22 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import type {
+  DocumentFile,
   MiniappData,
+  MiniappFileLimits,
+  MiniappFiles,
   MiniappPermission,
+  MiniappPermissionInfo,
+  MiniappPermissionTier,
   MiniappReviewStatus,
+  MiniappState,
   MiniappUsage,
+  StorageInfo,
 } from '../../../../../shared/types';
-import { apiFetch } from '../../../lib/apiFetch';
-import { useMiniapp } from './context';
+import { API_BASE, apiFetch } from '../../../lib/apiFetch';
+/** The miniapps state query (as in ../api, not imported: the toolkit stays below the host). */
+const STATE_KEY = ['miniapps', 'state'] as const;
+import { useMiniapp, type MiniappSummary } from './context';
 import type { MiniappIconSpec } from './types';
 
 /**
@@ -55,28 +64,60 @@ export interface MiniappListItem {
   name: string;
   icon: MiniappIconSpec | null;
   status: MiniappReviewStatus | null;
+  /** The version approved for the Store (null: never approved). */
+  version: string | null;
+  /** What it was granted. */
+  granted: MiniappPermission[];
+  /** A system app: always on the screen, can't be removed. */
+  system: boolean;
   installed: boolean;
   hasData: boolean;
+  /** Its description, author and what it asks for, when it is in this build. */
+  about: MiniappSummary | null;
 }
 
 /** `system.apps`: the miniapps there are and which ones are on this account. */
 export function useMiniappList(): Reach<MiniappListItem[]> {
   const { lookup } = useMiniapp();
   const r = useGateway<{
-    apps: {
-      id: string;
-      status: MiniappReviewStatus | null;
-      installed: boolean;
-      hasData: boolean;
-    }[];
+    apps: Omit<MiniappListItem, 'name' | 'icon' | 'about'>[];
   }>('system.apps', 'apps');
   return {
     ...r,
-    data: r.data?.apps.map((a) => {
-      const known = lookup(a.id);
-      return { ...a, name: known?.name ?? a.id, icon: known?.icon ?? null };
-    }),
+    data: r.data?.apps
+      .filter((a) => lookup(a.id))
+      .map((a) => {
+        const about = lookup(a.id);
+        return { ...a, name: about?.name ?? a.id, icon: about?.icon ?? null, about };
+      })
+      .sort((a, b) => a.name.localeCompare(b.name)),
   };
+}
+
+/**
+ * Labels and descriptions of every permission and tier (no permission needed: it is the same
+ * for every app), so an app can explain what another app was granted.
+ */
+export function usePermissionInfo(): {
+  permissions: MiniappPermissionInfo[];
+  tiers: Record<MiniappPermissionTier, { rank: number; label: string; description: string }>;
+} | null {
+  // The same query as Review's permission catalog (fetched here: the toolkit imports no host code).
+  const q = useQuery({
+    queryKey: ['miniapps', 'permissions'],
+    queryFn: () =>
+      apiFetch<{
+        permissions: MiniappPermissionInfo[];
+        tiers: Record<MiniappPermissionTier, { rank: number; label: string; description: string }>;
+      }>('/miniapps/permissions'),
+    staleTime: Infinity,
+  });
+  return q.data ?? null;
+}
+
+/** `system.storage`: how much space Documents take and where (sizes and counts only). */
+export function useStorageInfo(): Reach<StorageInfo> {
+  return useGateway('system.storage', 'storage');
 }
 
 /**
@@ -122,4 +163,132 @@ export function useKernel() {
     [allowed, base, suffix, qc],
   );
   return { denied: !allowed, readAppData, writeAppData };
+}
+
+/** A file the app keeps (the parts of a Documents file it may know). */
+export type AppFile = Pick<
+  DocumentFile,
+  'id' | 'name' | 'mime' | 'size' | 'hasThumb' | 'previewable' | 'createdAt'
+>;
+
+export interface AppFiles {
+  /** Oldest first. */
+  files: AppFile[];
+  used: { files: number; bytes: number };
+  /** Bytes all miniapps keep together. */
+  allUsed: number;
+  limits: MiniappFileLimits | null;
+  isLoading: boolean;
+  error: unknown;
+  /** The app wasn't granted `app.files`. */
+  denied: boolean;
+  /** Uploads one file (refused past the limits; nothing is saved in a trial run). */
+  upload: (file: File) => Promise<AppFile>;
+  remove: (id: string) => Promise<void>;
+  /** An address for `<img src>`, `<video src>` or a download link. */
+  urlOf: (id: string, opts?: { thumb?: boolean; download?: boolean }) => string;
+}
+
+/**
+ * `app.files`: files of the app's own (pictures, say), kept in the owner's Documents under
+ * Miniapps / <app id>. The app sees only these, within the limits in `limits`.
+ */
+export function useAppFiles(): AppFiles {
+  const { definition, grants, trial } = useMiniapp();
+  const qc = useQueryClient();
+  const allowed = grants.has('app.files');
+  const r = useGateway<MiniappFiles>('app.files', 'files');
+  const base = `/miniapps/apps/${definition.id}/gateway/files`;
+  const refresh = useCallback(
+    () => qc.invalidateQueries({ queryKey: ['miniapps', 'gateway', definition.id] }),
+    [qc, definition.id],
+  );
+  const upload = useCallback(
+    async (file: File) => {
+      if (!allowed) throw new Error('app.files was not granted');
+      if (trial) throw new Error('A trial run in Review never saves anything');
+      const form = new FormData();
+      form.append('file', file);
+      const res = await apiFetch<{ file: DocumentFile }>(base, { method: 'POST', body: form });
+      void refresh();
+      return res.file;
+    },
+    [allowed, trial, base, refresh],
+  );
+  const remove = useCallback(
+    async (id: string) => {
+      if (!allowed) throw new Error('app.files was not granted');
+      if (trial) throw new Error('A trial run in Review never changes anything');
+      await apiFetch(`${base}/${id}`, { method: 'DELETE' });
+      void refresh();
+    },
+    [allowed, trial, base, refresh],
+  );
+  const urlOf = useCallback(
+    (id: string, opts: { thumb?: boolean; download?: boolean } = {}) => {
+      const q = new URLSearchParams();
+      if (opts.download) q.set('download', '1');
+      if (trial) q.set('preview', '1');
+      const qs = q.toString();
+      return `${API_BASE}${base}/${id}/${opts.thumb ? 'thumb' : 'file'}${qs ? `?${qs}` : ''}`;
+    },
+    [base, trial],
+  );
+  return {
+    files: r.data?.items ?? [],
+    used: r.data?.used ?? { files: 0, bytes: 0 },
+    allUsed: r.data?.allUsed ?? 0,
+    limits: r.data?.limits ?? null,
+    isLoading: r.isLoading,
+    error: r.error,
+    denied: r.denied,
+    upload,
+    remove,
+    urlOf,
+  };
+}
+
+/**
+ * `kernel.apps`: put other miniapps on the screen or take them off (system apps stay), and
+ * delete their saved data and files. Never the app itself. Use with great care.
+ */
+export function useAppManager() {
+  const { definition, grants, trial } = useMiniapp();
+  const qc = useQueryClient();
+  const allowed = grants.has('kernel.apps');
+  const base = `/miniapps/apps/${definition.id}/gateway/apps`;
+  const apply = useCallback(
+    (state: MiniappState, appId: string) => {
+      qc.setQueryData(STATE_KEY, state);
+      qc.removeQueries({ queryKey: ['miniapps', 'data', appId] });
+      void qc.invalidateQueries({ queryKey: ['miniapps', 'gateway'] });
+    },
+    [qc],
+  );
+  const check = useCallback(() => {
+    if (!allowed) throw new Error('kernel.apps was not granted');
+    if (trial) throw new Error('A trial run in Review never changes anything');
+  }, [allowed, trial]);
+  const setInstalled = useCallback(
+    async (appId: string, installed: boolean) => {
+      check();
+      const { state } = await apiFetch<{ state: MiniappState }>(`${base}/${appId}`, {
+        method: 'PUT',
+        body: { enabled: installed },
+      });
+      apply(state, appId);
+    },
+    [check, base, apply],
+  );
+  const clearApp = useCallback(
+    async (appId: string) => {
+      check();
+      const { state } = await apiFetch<{ state: MiniappState }>(`${base}/${appId}/data`, {
+        method: 'DELETE',
+      });
+      apply(state, appId);
+    },
+    [check, base, apply],
+  );
+  return { denied: !allowed, setInstalled, clearApp };
 }

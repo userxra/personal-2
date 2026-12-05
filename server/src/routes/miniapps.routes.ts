@@ -5,7 +5,7 @@ import { asyncHandler } from '../lib/asyncHandler.js';
 import { badRequest } from '../lib/errors.js';
 import { authenticate } from '../middleware/auth.js';
 import { createLimiter } from '../middleware/rateLimit.js';
-import { imageUpload } from '../middleware/upload.js';
+import { miniappFileUpload } from '../middleware/upload.js';
 import { validate } from '../middleware/validate.js';
 import type { Request } from 'express';
 import {
@@ -21,14 +21,19 @@ import * as gateway from '../services/miniappGatewayService.js';
 import * as review from '../services/miniappReviewService.js';
 import * as service from '../services/miniappService.js';
 import { localDate } from './schemas.js';
+import { parseRange, sendStoredFile } from './sendFile.js';
 
 /** Miniapps: install state, per-app data and the screen's wallpaper (see client/miniapps/). */
 const appId = z.string().regex(/^[a-z][a-z0-9-]{1,39}$/, 'Not a miniapp id');
 const appParams = z.object({ appId });
+/** Names of the screen's own parts: never a miniapp (the wallpaper's pictures are kept as `wallpaper`). */
+const BUILT_IN = new Set(['store', 'wallpaper', 'review']);
+const fileId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+/** Wallpaper pictures and miniapp files. */
 const uploadLimiter = createLimiter({
-  name: 'miniapp-wallpaper',
+  name: 'miniapp-files',
   windowMs: 60 * 60 * 1000,
-  max: 30,
+  max: 60,
 });
 
 export const miniappRoutes = Router();
@@ -115,23 +120,63 @@ miniappRoutes.delete(
   }),
 );
 
+const wallpaperBody = z.union([
+  z.object({ template: z.string().regex(/^[a-z][a-z0-9-]{1,30}$/) }).strict(),
+  z.object({ file: fileId }).strict(),
+  z.object({ image: z.string().regex(/^[0-9a-f]{16}$/) }).strict(),
+]);
 miniappRoutes.put(
   '/wallpaper',
-  validate({ body: z.object({ template: z.string().regex(/^[a-z][a-z0-9-]{1,30}$/) }).strict() }),
+  validate({ body: wallpaperBody }),
   asyncHandler(async (req, res) => {
-    res.json({ settings: await service.setTemplateWallpaper(ctxOf(req), req.body.template) });
+    const b = req.body as z.infer<typeof wallpaperBody>;
+    const wallpaper =
+      'template' in b
+        ? { kind: 'template' as const, id: b.template }
+        : 'file' in b
+          ? { kind: 'file' as const, id: b.file }
+          : { kind: 'image' as const, version: b.image };
+    res.json({ settings: await service.setWallpaper(ctxOf(req), wallpaper) });
+  }),
+);
+
+/** The owner's own pictures (Documents / Miniapps / wallpaper), at most MAX_WALLPAPERS. */
+miniappRoutes.get(
+  '/wallpapers',
+  asyncHandler(async (req, res) => {
+    res.json(await service.listWallpapers(ctxOf(req)));
   }),
 );
 
 miniappRoutes.post(
-  '/wallpaper',
+  '/wallpapers',
   uploadLimiter,
-  imageUpload,
+  miniappFileUpload,
   asyncHandler(async (req, res) => {
     if (!req.file) throw badRequest('Choose a picture');
-    res.json({ settings: await service.uploadWallpaper(ctxOf(req), req.file.buffer) });
+    res.status(201).json({ file: await service.uploadWallpaper(ctxOf(req), req.file) });
   }),
 );
+
+const wallpaperParams = z.object({ id: z.union([fileId, z.literal('legacy')]) });
+miniappRoutes.delete(
+  '/wallpapers/:id',
+  validate({ params: wallpaperParams }),
+  asyncHandler(async (req, res) => {
+    res.json({ settings: await service.deleteWallpaper(ctxOf(req), req.params.id!) });
+  }),
+);
+
+for (const which of ['file', 'thumb'] as const) {
+  miniappRoutes.get(
+    `/wallpapers/:id/${which}`,
+    validate({ params: z.object({ id: fileId }) }),
+    asyncHandler(async (req, res) => {
+      const f = await service.openWallpaperFile(ctxOf(req), req.params.id!, which);
+      await sendStoredFile(res, f, false);
+    }),
+  );
+}
 
 /** The picture never changes for a version (a new upload gets a new one): cache it for good. */
 miniappRoutes.get(
@@ -176,6 +221,7 @@ const decisionBody = z
           .string()
           .regex(/^[0-9a-f]{64}$/)
           .nullable(),
+        system: z.boolean().optional(),
       })
       .strict(),
     requested: permissionList,
@@ -198,6 +244,7 @@ miniappRoutes.post(
   requirePermission('miniapps:review'),
   validate({ params: appParams, body: decisionBody }),
   asyncHandler(async (req, res) => {
+    if (BUILT_IN.has(req.params.appId!)) throw badRequest('Not a miniapp id');
     res.json({ review: await review.decide(ctxOf(req), req.params.appId!, req.body) });
   }),
 );
@@ -208,6 +255,7 @@ miniappRoutes.post(
 
 const previewQuery = z.object({ preview: z.enum(['1']).optional() });
 const callerOf = (req: Request) => {
+  if (BUILT_IN.has(req.params.appId!)) throw badRequest('Not a miniapp id');
   const preview = req.query.preview === '1';
   if (preview && !canReview(req)) throw badRequest('Only a reviewer can try apps in review');
   return { appId: req.params.appId!, preview };
@@ -273,5 +321,91 @@ miniappRoutes.put(
         req.body.rev ?? null,
       ),
     );
+  }),
+);
+
+// app.files: the app's own files in Documents / Miniapps / <app id>.
+const fileParams = z.object({ appId, fileId });
+const fileQuery = previewQuery.extend({ download: z.enum(['1']).optional() });
+
+miniappRoutes.get(
+  '/apps/:appId/gateway/files',
+  validate({ params: appParams, query: previewQuery }),
+  asyncHandler(async (req, res) => {
+    res.json(await gateway.listFiles(ctxOf(req), callerOf(req)));
+  }),
+);
+
+miniappRoutes.post(
+  '/apps/:appId/gateway/files',
+  uploadLimiter,
+  validate({ params: appParams, query: previewQuery }),
+  // The caller is checked before the upload is read, so a refused app never uploads bytes.
+  asyncHandler(async (req, _res, next) => {
+    await gateway.checkFiles(ctxOf(req), callerOf(req), true);
+    next();
+  }),
+  miniappFileUpload,
+  asyncHandler(async (req, res) => {
+    if (!req.file) throw badRequest('Choose a file');
+    res.status(201).json({ file: await gateway.uploadFile(ctxOf(req), callerOf(req), req.file) });
+  }),
+);
+
+for (const which of ['file', 'thumb'] as const) {
+  miniappRoutes.get(
+    `/apps/:appId/gateway/files/:fileId/${which}`,
+    validate({ params: fileParams, query: fileQuery }),
+    asyncHandler(async (req, res) => {
+      const f = await gateway.openFile(
+        ctxOf(req),
+        callerOf(req),
+        req.params.fileId!,
+        which,
+        parseRange(req.get('range')),
+      );
+      await sendStoredFile(res, f, req.query.download === '1');
+    }),
+  );
+}
+
+miniappRoutes.delete(
+  '/apps/:appId/gateway/files/:fileId',
+  validate({ params: fileParams, query: previewQuery }),
+  asyncHandler(async (req, res) => {
+    await gateway.deleteFile(ctxOf(req), callerOf(req), req.params.fileId!);
+    res.status(204).end();
+  }),
+);
+
+// system.storage
+miniappRoutes.get(
+  '/apps/:appId/gateway/storage',
+  validate({ params: appParams, query: previewQuery }),
+  asyncHandler(async (req, res) => {
+    res.json(await gateway.storageInfo(ctxOf(req), callerOf(req)));
+  }),
+);
+
+// kernel.apps
+miniappRoutes.put(
+  '/apps/:appId/gateway/apps/:otherId',
+  validate({
+    params: otherParams,
+    query: previewQuery,
+    body: z.object({ enabled: z.boolean() }).strict(),
+  }),
+  asyncHandler(async (req, res) => {
+    await gateway.installApp(ctxOf(req), callerOf(req), req.params.otherId!, req.body.enabled);
+    res.json({ state: await stateOf(req) });
+  }),
+);
+
+miniappRoutes.delete(
+  '/apps/:appId/gateway/apps/:otherId/data',
+  validate({ params: otherParams, query: previewQuery }),
+  asyncHandler(async (req, res) => {
+    await gateway.clearApp(ctxOf(req), callerOf(req), req.params.otherId!);
+    res.json({ state: await stateOf(req) });
   }),
 );

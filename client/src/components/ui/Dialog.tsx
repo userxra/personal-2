@@ -2,6 +2,7 @@ import { X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { useBackToClose } from '../../lib/backClose';
 import { useHoldWork } from '../../lib/busy';
 import { cn } from '../../lib/cn';
 import { IconButton } from './Button';
@@ -31,6 +32,11 @@ interface DialogProps {
   className?: string;
   /** Element to focus first; defaults to the first focusable element. */
   initialFocus?: React.RefObject<HTMLElement>;
+  /**
+   * Back (the phone's or the browser's) closes it, rather than leaving the page under it.
+   * Default true; false when its open state is already in the address (`?doc=`...).
+   */
+  history?: boolean;
 }
 
 export function Dialog({
@@ -42,12 +48,14 @@ export function Dialog({
   children,
   className,
   initialFocus,
+  history = true,
 }: DialogProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   // An open dialog is often a form; pull to refresh and updates wait until it closes.
   useHoldWork(open);
+  useBackToClose(open, onClose, history);
 
   useEffect(() => {
     if (!open) return;

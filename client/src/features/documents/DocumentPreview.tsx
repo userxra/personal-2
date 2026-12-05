@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { DocumentFile, Ref } from '../../../../shared/types';
+import type { DocumentFile } from '../../../../shared/types';
 import { Button, IconButton } from '../../components/ui/Button';
 import { controlClass } from '../../components/ui/Field';
 import { Dialog } from '../../components/ui/Dialog';
@@ -35,7 +35,7 @@ import {
 } from './api';
 import { FolderGlyph } from './FileIcons';
 import { FileMetadata } from './ItemMetadata';
-import { entryOfFolder, locationLabel, type FolderTree } from './folderTree';
+import { fileManager, locationLabel, managedLabel, type FolderTree } from './folderTree';
 
 interface PreviewProps {
   id: string | null;
@@ -123,6 +123,8 @@ export function DocumentPreview({ id, onClose, siblings, onNavigate, ...rest }: 
       title="File"
       hideTitle
       placement="panel"
+      // Its open state is the address (`?doc=`): Back already closes it.
+      history={false}
       className="sm:w-[34rem]"
     >
       {id && <Panel key={id} id={id} onClose={onClose} nav={nav} {...rest} />}
@@ -169,6 +171,8 @@ function Panel({
 
   const d = doc.data;
   const [metaOpen, setMetaOpen] = useState(false);
+  // A file of an entry or a miniapp is renamed, moved and deleted only from there.
+  const manager = d ? fileManager(tree, d) : null;
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-14 shrink-0 items-center gap-1 border-b border-line px-2">
@@ -218,9 +222,11 @@ function Panel({
             <IconButton label="Metadata" onClick={() => setMetaOpen(true)}>
               <FileText className="h-4 w-4" />
             </IconButton>
-            <IconButton label="Delete file" onClick={() => void remove(d)}>
-              <Trash2 className="h-4 w-4" />
-            </IconButton>
+            {!manager && (
+              <IconButton label="Delete file" onClick={() => void remove(d)}>
+                <Trash2 className="h-4 w-4" />
+              </IconButton>
+            )}
           </>
         )}
         <IconButton label="Close" onClick={onClose} className="hidden sm:inline-flex">
@@ -240,7 +246,7 @@ function Panel({
             <div className="px-5 pb-10 pt-4">
               <Details
                 doc={d}
-                entry={entryOfFolder(d.folderId ? tree.byId.get(d.folderId) : undefined)}
+                manager={manager}
                 location={locationLabel(tree, d.folderId)}
                 onSave={save}
                 onMove={() => onMove(d)}
@@ -315,15 +321,15 @@ function Preview({ doc }: { doc: DocumentFile }) {
 
 function Details({
   doc,
-  entry,
+  manager,
   location,
   onSave,
   onMove,
   onShowFolder,
 }: {
   doc: DocumentFile;
-  /** The entry this file is attached to (it is in that entry's folder). */
-  entry: Ref | null;
+  /** The entry or miniapp that manages the file (it is in that one's own folder). */
+  manager: ReturnType<typeof fileManager>;
   location: string;
   onSave: (patch: { name?: string }) => void;
   onMove: () => void;
@@ -336,6 +342,7 @@ function Details({
         <span className="text-[0.8125rem] text-ink-faint">Name</span>
         <input
           value={name}
+          readOnly={!!manager}
           onChange={(e) => setName(e.target.value)}
           onBlur={() => name.trim() && name.trim() !== doc.name && onSave({ name: name.trim() })}
           onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
@@ -352,20 +359,39 @@ function Details({
             title="Show in folder"
             className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded border border-line px-3 text-left text-sm text-ink hover:bg-surface-2 active:bg-surface-2/60 sm:h-9"
           >
-            <FolderGlyph className="h-4 w-4" />
+            <FolderGlyph className="h-4 w-4" managed={!!manager} />
             <span className="truncate">{location}</span>
           </button>
-          <Button onClick={onMove}>
-            <FolderInput className="h-4 w-4" /> Move
-          </Button>
+          {!manager && (
+            <Button onClick={onMove}>
+              <FolderInput className="h-4 w-4" /> Move
+            </Button>
+          )}
         </div>
       </div>
-      {entry && (
-        <p className="text-sm text-ink-muted">
-          Attached to an entry.{' '}
-          <Link to={hrefFor(entry.type, entry.id)} className="text-accent hover:underline">
-            Open the entry
-          </Link>
+      {manager && (
+        <p className="rounded-md border border-managed/35 bg-managed/[0.06] px-3 py-2 text-sm text-ink-muted">
+          <span className="text-managed">{managedLabel(manager)}.</span>{' '}
+          {manager.kind === 'entry' ? (
+            <>
+              Attached to an entry: rename or delete it there.{' '}
+              <Link
+                to={hrefFor(manager.ref.type, manager.ref.id)}
+                className="text-accent hover:underline"
+              >
+                Open the entry
+              </Link>
+            </>
+          ) : manager.appId === 'wallpaper' ? (
+            <>
+              One of your wallpaper pictures: delete it there.{' '}
+              <Link to="/miniapps/wallpaper" className="text-accent hover:underline">
+                Open Wallpaper
+              </Link>
+            </>
+          ) : (
+            'Kept by a miniapp: it can be deleted from the app, or with its data in the Store or Settings.'
+          )}
         </p>
       )}
       <p className="text-2xs text-ink-faint">

@@ -53,6 +53,11 @@ export interface MiniappDefinition<T = unknown> {
   permissions: Partial<Record<MiniappPermission, string>>;
   /** What it keeps in its data, in a sentence (the Store's "Data" section). */
   dataUse?: string;
+  /**
+   * Optional: a system app (Settings, Storage). Once a reviewer publishes it, it is on every
+   * screen without being got from the Store, can't be removed, and the Store lists it apart.
+   */
+  system?: boolean;
   icon: MiniappIconSpec;
   /**
    * Optional: an icon that follows the app's data (a mascot's mood, say). Return the parts of

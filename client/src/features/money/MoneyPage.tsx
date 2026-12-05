@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { closeParamOverlay, PARAM_OVERLAY } from '../../lib/backClose';
 import type { IncomeEntry, IncomeStatus } from '../../../../shared/types';
 import { Page, PageHeader } from '../../components/shell/PageHeader';
 import { Button } from '../../components/ui/Button';
@@ -49,6 +50,8 @@ export default function MoneyPage() {
   const cur = currency ?? base;
   const used = currenciesUsed(summary.data, base);
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
   const editId = params.get('entry');
 
   const now = monthKey(new Date());
@@ -159,11 +162,13 @@ export default function MoneyPage() {
         </>
       )}
 
-      <History onEdit={(id) => setParams({ entry: id })} />
+      <History onEdit={(id) => setParams({ entry: id }, { state: PARAM_OVERLAY })} />
 
       <EditIncome
         id={editId}
-        onClose={() => setParams({}, { replace: true })}
+        onClose={() =>
+          closeParamOverlay(location, navigate, () => setParams({}, { replace: true }))
+        }
         sourceLabels={Object.values(summary.data?.sourceLabels ?? {})}
       />
     </Page>
@@ -559,7 +564,7 @@ function EditIncome({
   const confirm = useConfirm();
   const toast = useToast();
   return (
-    <Dialog open={!!id} onClose={onClose} title="Edit income" placement="top">
+    <Dialog open={!!id} onClose={onClose} history={false} title="Edit income" placement="top">
       <div className="p-4">
         {entry ? (
           <>

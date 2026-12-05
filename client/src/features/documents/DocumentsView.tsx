@@ -48,8 +48,12 @@ import {
   buildTree,
   defaultDir,
   fileItemKey,
+  fileManager,
   folderItemKey,
+  isManaged,
   locationLabel,
+  managedLabel,
+  managerOf,
   matchFolders,
   SORT_LABEL,
   sortFiles,
@@ -296,7 +300,35 @@ export function DocumentsView() {
       : countLabel(list.length, 'folder', 'folders');
   };
 
+  /** Who manages an item: a managed folder, or a file of an entry or app (else null). */
+  const managerOfEntry = (e: Entry) =>
+    e.kind === 'folder' ? managerOf(e.folder) : fileManager(tree, e.file);
+  /**
+   * Managed things are changed only from their entry or app: explains that instead of trying
+   * (the server refuses too). True when `list` holds any.
+   */
+  const refuseManaged = (list: Entry[], what: string) => {
+    const one = list.map(managerOfEntry).find(Boolean);
+    if (!one) return false;
+    toast({
+      message: `${list.length > 1 ? 'Some of these are' : 'This is'} ${managedLabel(one).toLowerCase()}: it can’t be ${what} in Documents.`,
+      tone: 'error',
+    });
+    return true;
+  };
+  /** Nothing can be added to a managed folder from Documents. */
+  const refuseInto = (targetId: string | null) => {
+    const target = targetId ? tree.byId.get(targetId) : undefined;
+    if (!isManaged(target)) return false;
+    toast({
+      message: `“${target!.name}” is ${managedLabel(managerOf(target)!).toLowerCase()}: nothing can be added to it here.`,
+      tone: 'error',
+    });
+    return true;
+  };
+
   const askMove = (list: Entry[]) =>
+    !refuseManaged(list, 'moved') &&
     setMoving({
       title: `Move ${describe(list)}`,
       ...splitKeys(list.map((e) => e.key)),
@@ -344,7 +376,7 @@ export function DocumentsView() {
    * folders: the confirmation spells out how much is inside them.
    */
   const askDelete = async (list: Entry[]) => {
-    if (!list.length) return;
+    if (!list.length || refuseManaged(list, 'deleted')) return;
     const { fileIds, folderIds } = splitKeys(list.map((e) => e.key));
     try {
       const only = list.length === 1 ? list[0]! : null;
@@ -423,13 +455,14 @@ export function DocumentsView() {
       danger: true,
       onSelect: () => void askDelete([e]),
     };
+    // Managed folders, and the files of an entry or app, change only from there.
+    const managed = !!managerOfEntry(e);
     if (e.kind === 'folder') {
       return [
         { label: 'Open', icon: <FolderOpen />, onSelect: () => goFolder(e.folder.id) },
         { label: 'Details & links', icon: <Info />, onSelect: () => setDetails(e.folder) },
         { label: 'Metadata', icon: <FileText />, onSelect: () => setMetaFor(e) },
-        // Folders kept for entries' attachments take their name and place from the entry.
-        ...(e.folder.reservedFor ? [] : [rename, moveItem]),
+        ...(managed ? [] : [rename, moveItem]),
         ...(showLocation
           ? [
               {
@@ -440,7 +473,7 @@ export function DocumentsView() {
             ]
           : []),
         ...select,
-        remove,
+        ...(managed ? [] : [remove]),
       ];
     }
     const f = e.file;
@@ -448,8 +481,7 @@ export function DocumentsView() {
       { label: 'Preview', icon: <Eye />, onSelect: () => openFile(f.id) },
       { label: 'Download', icon: <Download />, onSelect: () => download(f) },
       { label: 'Metadata', icon: <FileText />, onSelect: () => setMetaFor(e) },
-      rename,
-      moveItem,
+      ...(managed ? [] : [rename, moveItem]),
       {
         label: f.favorite ? 'Unstar' : 'Star',
         icon: f.favorite ? <StarOff /> : <Star />,
@@ -459,7 +491,7 @@ export function DocumentsView() {
         ? [{ label: 'Show in folder', icon: <FolderOpen />, onSelect: () => goFolder(f.folderId) }]
         : []),
       ...select,
-      remove,
+      ...(managed ? [] : [remove]),
     ];
   };
 
@@ -483,18 +515,23 @@ export function DocumentsView() {
   ];
 
   const currentEntry = current ? folderEntry(current) : null;
+  const hereManaged = isManaged(current);
   const currentMenu: MenuItem[] = currentEntry
     ? [
-        {
-          label: 'New folder here',
-          icon: <FolderPlus />,
-          onSelect: () => setNaming({ kind: 'newFolder', parentId: here }),
-        },
-        {
-          label: 'Upload files here',
-          icon: <Upload />,
-          onSelect: () => fileInput.current?.click(),
-        },
+        ...(hereManaged
+          ? []
+          : [
+              {
+                label: 'New folder here',
+                icon: <FolderPlus />,
+                onSelect: () => setNaming({ kind: 'newFolder', parentId: here }),
+              },
+              {
+                label: 'Upload files here',
+                icon: <Upload />,
+                onSelect: () => fileInput.current?.click(),
+              },
+            ]),
         ...menuFor(currentEntry).filter((m) =>
           ['Details & links', 'Rename', 'Move', 'Delete'].includes(m.label),
         ),
@@ -507,6 +544,7 @@ export function DocumentsView() {
   const [dragging, setDragging] = useState(false);
 
   const startUpload = (list: FileList | File[], target: string | null) => {
+    if (refuseInto(target)) return;
     const all = [...list];
     const tooBig = all.filter((f) => f.size > MAX_UPLOAD_BYTES);
     if (tooBig.length) {
@@ -525,6 +563,8 @@ export function DocumentsView() {
     if (keys) {
       const items = splitKeys(keys);
       if (targetId && items.folderIds.includes(targetId)) return; // dropped on itself
+      const dragged = entries.filter((e) => keys.includes(e.key));
+      if (refuseManaged(dragged, 'moved') || refuseInto(targetId)) return;
       void move(items, targetId).catch(fail);
     } else if (ev.dataTransfer.files.length) {
       startUpload(ev.dataTransfer.files, targetId);
@@ -556,6 +596,7 @@ export function DocumentsView() {
     },
     onDropOnFolder: (id, ev) => dropOn(id, ev),
     locate: showLocation ? (id) => locationLabel(tree, id) : undefined,
+    managerOf: managerOfEntry,
     folderBytes: (id) => (sizes.data ? (sizes.data.folders[id]?.bytes ?? 0) : undefined),
   };
 
@@ -598,8 +639,8 @@ export function DocumentsView() {
   ]
     .filter(Boolean)
     .join(' · ');
-  const newFolder = () => setNaming({ kind: 'newFolder', parentId: here });
-  const pickFiles = () => fileInput.current?.click();
+  const newFolder = () => !refuseInto(here) && setNaming({ kind: 'newFolder', parentId: here });
+  const pickFiles = () => !refuseInto(here) && fileInput.current?.click();
   useQuickAction('Upload files', pickFiles);
   const quiet = 'text-accent hover:underline';
 

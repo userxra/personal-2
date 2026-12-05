@@ -6,13 +6,34 @@ import type { MiniappPermission } from '../../../../shared/types';
 import { grantsOf } from './access';
 import { useMiniappState } from './api';
 import { miniappById } from './registry';
-import { MiniappContext } from './sdk/context';
+import { MiniappContext, type MiniappPlaceLink, type MiniappSummary } from './sdk/context';
 import type { MiniappDefinition } from './sdk/types';
 
-const lookup = (id: string) => {
+const lookup = (id: string): MiniappSummary | null => {
   const d = miniappById(id);
-  return d ? { name: d.name, icon: d.icon } : null;
+  return d
+    ? {
+        name: d.name,
+        icon: d.icon,
+        description: d.description,
+        version: d.version,
+        category: d.category,
+        author: d.author,
+        system: !!d.system,
+        permissions: d.permissions,
+        dataUse: d.dataUse,
+      }
+    : null;
 };
+
+/** Where each place link goes (see MiniappPlaceLink); anything else goes nowhere. */
+function pathOf(to: MiniappPlaceLink): string | null {
+  if (to === 'home') return '/miniapps';
+  if (to === 'store' || to === 'wallpaper') return `/miniapps/${to}`;
+  const [kind, id = ''] = to.split(':');
+  if (!/^[a-z][a-z0-9-]{1,39}$/.test(id)) return null;
+  return kind === 'app' ? `/miniapps/${id}` : kind === 'store' ? `/miniapps/store/${id}` : null;
+}
 
 /** A miniapp crashing shows a note in its own box; the rest of the site keeps working. */
 class Boundary extends Component<{ name: string; children: ReactNode }, { failed: boolean }> {
@@ -56,6 +77,10 @@ export function MiniappRuntime({
       grants: granted,
       trial: !!trial,
       lookup,
+      go: (to: MiniappPlaceLink) => {
+        const path = pathOf(to);
+        if (!trial && path) navigate(path);
+      },
     }),
     // The set is rebuilt on every render; its contents decide.
     // eslint-disable-next-line react-hooks/exhaustive-deps

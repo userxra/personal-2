@@ -1,6 +1,7 @@
 import { ArrowUpLeft } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useBackToClose } from '../../lib/backClose';
 import { cn } from '../../lib/cn';
 import type { Badge } from './badges';
 import { iconLookOf } from './iconLooks';
@@ -130,6 +131,8 @@ export function FolderView({
   };
   const closeRef = useRef(close);
   closeRef.current = close;
+  // Back closes the folder, not the miniapps screen.
+  useBackToClose(true, () => closeRef.current());
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

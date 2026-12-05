@@ -3,12 +3,12 @@ import * as documents from '../data/documentRepo.js';
 import * as entries from '../data/entryRepo.js';
 import * as folders from '../data/folderRepo.js';
 import { AppError, notFound } from '../lib/errors.js';
-import { fold } from '../lib/text.js';
 import { MAX_DOCUMENT_BYTES } from '../middleware/upload.js';
 import { entryMayManageFile } from '../permissions.js';
 import { notifyChange, type Ctx } from './context.js';
 import { removeStoredDocument, toDocument, uploadDocument } from './documentService.js';
-import { deleteItems, freeName, toFolder } from './folderService.js';
+import { deleteItems, toFolder } from './folderService.js';
+import { ensureReserved } from './reservedFolders.js';
 
 /**
  * Files uploaded straight into an entry. They are ordinary Documents files, kept in a folder the
@@ -22,9 +22,9 @@ import { deleteItems, freeName, toFolder } from './folderService.js';
  * - it may list, add and delete only files directly in the entry's own folder
  *   (`entryMayManageFile` in permissions.ts);
  * - an entry holds at most MAX_FILES files and MAX_BYTES bytes, one file is at most 25 MB;
- * - reserved folders can't be renamed or moved from Documents (`folderChangeAllowed`). The
- *   entry's folder is named by the entry's id: stable (a title change never renames it) and
- *   unique.
+ * - managed folders, and the files in the entry's own folder, can't be changed from Documents
+ *   (`folderChangeAllowed`, `fileChangeAllowed`): only here. The entry's folder is named by the
+ *   entry's id: stable (a title change never renames it) and unique.
  */
 export const MAX_FILES = 200;
 export const MAX_BYTES = 500 * 1024 * 1024;
@@ -38,7 +38,7 @@ const ROOT_KEY = 'entries';
 const kindKey = (kind: EntryKind) => `entries:${kind}`;
 const entryKey = (kind: EntryKind, id: string) => `${kind}:${id}`;
 /** Deterministic ids, so two uploads racing to create a folder end up with one. */
-const reservedId = (key: string) => `entries-${key.replace(/:/g, '-')}`.slice(0, 128);
+const reservedId = (key: string) => `entries-${key.replace(/:/g, '-')}`;
 
 const limits = { files: MAX_FILES, bytes: MAX_BYTES, fileBytes: MAX_DOCUMENT_BYTES };
 
@@ -48,56 +48,16 @@ async function requireEntry(uid: string, kind: EntryKind, id: string) {
   return entry;
 }
 
-/**
- * The folder reserved for `key`, made (or adopted) under `parentId` with `name` if there is
- * none yet. A hand-made folder of the same name is adopted only when `adopt` is set.
- */
-async function ensureReserved(
-  uid: string,
-  key: string,
-  parentId: string | null,
-  name: string,
-  adopt: boolean,
-): Promise<folders.FolderRecord> {
-  const found = await folders.findReserved(uid, key);
-  if (found) return found;
-  const siblings = await folders.listChildren(uid, parentId);
-  const same = adopt && siblings.find((f) => !f.reservedFor && fold(f.name) === fold(name));
-  if (same) {
-    const adopted = await folders.update(uid, same.id, { reservedFor: key });
-    if (adopted) return adopted;
-  }
-  const now = new Date().toISOString();
-  const record: folders.FolderRecord = {
-    id: reservedId(key),
-    name: freeName(
-      name,
-      siblings.map((f) => f.name),
-    ),
-    parentId,
-    createdAt: now,
-    updatedAt: now,
-    reservedFor: key,
-  };
-  try {
-    await folders.create(uid, record);
-    return record;
-  } catch (err) {
-    // Created meanwhile by another request (same deterministic id).
-    const existing = await folders.get(uid, record.id);
-    if (existing) return existing;
-    throw err;
-  }
-}
-
 async function ensureEntryFolder(
   uid: string,
   kind: EntryKind,
   entry: entries.EntryRecord,
 ): Promise<folders.FolderRecord> {
-  const root = await ensureReserved(uid, ROOT_KEY, null, 'Entries', true);
-  const kindFolder = await ensureReserved(uid, kindKey(kind), root.id, KIND_FOLDER[kind], true);
-  return ensureReserved(uid, entryKey(kind, entry.id), kindFolder.id, entry.id, false);
+  const at = (key: string, parentId: string | null, name: string, adopt: boolean) =>
+    ensureReserved(uid, { key, id: reservedId(key), parentId, name, adopt });
+  const root = await at(ROOT_KEY, null, 'Entries', true);
+  const kindFolder = await at(kindKey(kind), root.id, KIND_FOLDER[kind], true);
+  return at(entryKey(kind, entry.id), kindFolder.id, entry.id, false);
 }
 
 const oldestFirst = (a: documents.DocumentRecord, b: documents.DocumentRecord) =>
@@ -140,7 +100,7 @@ export async function attachFile(
       'ATTACHMENT_LIMIT',
       `An entry's files can take up at most ${MAX_BYTES / 1024 / 1024} MB together.`,
     );
-  const doc = await uploadDocument(ctx, file, { folderId: folder.id });
+  const doc = await uploadDocument(ctx, file, { folderId: folder.id, managed: true });
   notifyChange(ctx, 'document');
   return doc;
 }
@@ -176,7 +136,8 @@ export async function releaseForDeletedEntry(
 ): Promise<void> {
   const folder = await folders.findReserved(ctx.userId, entryKey(kind, id));
   if (!folder) return;
-  if (attachments === 'delete') await deleteItems(ctx, { fileIds: [], folderIds: [folder.id] });
+  if (attachments === 'delete')
+    await deleteItems(ctx, { fileIds: [], folderIds: [folder.id] }, { managed: true });
   else await folders.update(ctx.userId, folder.id, { reservedFor: null });
   notifyChange(ctx, 'document');
 }

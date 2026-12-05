@@ -68,7 +68,7 @@ describe('entry attachments', () => {
     expect(kind.parentId).toBe(mine.id);
   });
 
-  it('keeps the folder name when the title changes and protects reserved folders', async () => {
+  it('keeps the folder name when the title changes; Documents can’t change managed things', async () => {
     const { agent } = await signedUpAgent();
     const entry = (await agent.post('/api/writing').send({ title: 'Draft', body: 'x' }).expect(201))
       .body.entry;
@@ -78,18 +78,69 @@ describe('entry attachments', () => {
       .send({ title: 'Final title', rev: entry.rev })
       .expect(200);
     expect((await folderPath(agent, doc.folderId)).at(-1)).toBe(entry.id);
+    const all = (await agent.get('/api/documents/folders').expect(200)).body.items as {
+      id: string;
+      parentId: string | null;
+    }[];
+    const kindId = all.find((f) => f.id === doc.folderId)!.parentId!;
+    const rootId = all.find((f) => f.id === kindId)!.parentId!;
 
+    // Managed folders: no rename, move, delete, or anything put inside.
     const rename = await agent
       .patch(`/api/documents/folders/${doc.folderId}`)
       .send({ name: 'Mine now' })
       .expect(409);
-    expect(rename.body.error.code).toBe('FOLDER_RESERVED');
+    expect(rename.body.error.code).toBe('FOLDER_MANAGED');
     await agent
       .post('/api/documents/move')
       .send({ folderIds: [doc.folderId], targetId: null })
       .expect(409);
-    // Files inside are ordinary files: they can be renamed.
-    await agent.patch(`/api/documents/${doc.id}`).send({ name: 'renamed.txt' }).expect(200);
+    for (const id of [doc.folderId, kindId, rootId]) {
+      await agent.delete(`/api/documents/folders/${id}?contents=delete`).expect(409);
+      await agent
+        .post('/api/documents/delete')
+        .send({ folderIds: [id] })
+        .expect(409);
+      await agent.post('/api/documents/folders').send({ name: 'Sub', parentId: id }).expect(409);
+      await agent
+        .post('/api/documents')
+        .field('folderId', id)
+        .attach('file', Buffer.from('x'), { filename: 'in.txt', contentType: 'text/plain' })
+        .expect(409);
+    }
+    const loose = (
+      await agent
+        .post('/api/documents')
+        .attach('file', Buffer.from('x'), { filename: 'loose.txt', contentType: 'text/plain' })
+        .expect(201)
+    ).body.document;
+    await agent.patch(`/api/documents/${loose.id}`).send({ folderId: doc.folderId }).expect(409);
+    await agent
+      .post('/api/documents/move')
+      .send({ fileIds: [loose.id], targetId: kindId })
+      .expect(409);
+
+    // Its files: starred and tagged freely, but renamed, moved or deleted only from the entry.
+    const named = await agent
+      .patch(`/api/documents/${doc.id}`)
+      .send({ name: 'renamed.txt' })
+      .expect(409);
+    expect(named.body.error.code).toBe('FILE_MANAGED');
+    await agent.patch(`/api/documents/${doc.id}`).send({ folderId: null }).expect(409);
+    await agent
+      .post('/api/documents/move')
+      .send({ fileIds: [doc.id], targetId: null })
+      .expect(409);
+    await agent.delete(`/api/documents/${doc.id}`).expect(409);
+    await agent
+      .post('/api/documents/delete')
+      .send({ fileIds: [doc.id] })
+      .expect(409);
+    await agent
+      .patch(`/api/documents/${doc.id}`)
+      .send({ favorite: true, tags: ['kept'] })
+      .expect(200);
+    await agent.get(`/api/documents/${doc.id}`).expect(200);
   });
 
   it('touches only the entry’s own files', async () => {

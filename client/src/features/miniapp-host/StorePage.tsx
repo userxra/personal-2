@@ -18,7 +18,10 @@ import type { MiniappDefinition } from './sdk/types';
  */
 export default function StorePage() {
   const state = useMiniappState();
-  const live = MINIAPPS.filter((m) => isLive(m, state.data));
+  const all = MINIAPPS.filter((m) => isLive(m, state.data));
+  // System apps (pre-installed, can't be removed) are listed apart.
+  const system = all.filter((m) => state.data?.catalog[m.id]?.system);
+  const live = all.filter((m) => !state.data?.catalog[m.id]?.system);
   const installed = live.filter((m) => state.data?.apps[m.id]?.enabled);
   const available = live.filter((m) => !state.data?.apps[m.id]?.enabled);
   const waiting = MINIAPPS.filter((m) => needsReview(m, state.data)).length;
@@ -46,7 +49,7 @@ export default function StorePage() {
               <ChevronRight className="h-4 w-4 text-ink-faint" aria-hidden />
             </Link>
           )}
-          {!live.length && (
+          {!all.length && (
             <p className="text-sm text-ink-muted">
               There are no miniapps in the Store yet.
               {state.data?.canReview && waiting > 0 && ' Apps appear here once you approve them.'}
@@ -54,6 +57,14 @@ export default function StorePage() {
           )}
           {available.length > 0 && <Group title="Available" apps={available} installed={false} />}
           {installed.length > 0 && <Group title="On your screen" apps={installed} installed />}
+          {system.length > 0 && (
+            <Group
+              title="System apps"
+              note="Pre-installed with the site. They can’t be removed."
+              apps={system}
+              installed
+            />
+          )}
         </div>
       )}
     </MiniappFrame>
@@ -62,16 +73,19 @@ export default function StorePage() {
 
 function Group({
   title,
+  note,
   apps,
   installed,
 }: {
   title: string;
+  note?: string;
   apps: MiniappDefinition[];
   installed: boolean;
 }) {
   return (
     <section>
       <h2 className="section-label mb-1">{title}</h2>
+      {note && <p className="text-xs text-ink-faint">{note}</p>}
       <ul className="divide-y divide-line/70">
         {apps.map((m) => (
           <Row key={m.id} m={m} installed={installed} />

@@ -13,7 +13,13 @@ import * as links from '../data/linkRepo.js';
 import { AppError, badRequest, conflict, notFound } from '../lib/errors.js';
 import { buildSearchTerms, fold, matchesAll } from '../lib/text.js';
 import { notifyChange, type Ctx } from './context.js';
-import { removeStoredDocument, requireFolderOrRoot } from './documentService.js';
+import {
+  managedFolderRefusal,
+  removeStoredDocument,
+  requireAddInto,
+  requireFileChange,
+  requireFolderOrRoot,
+} from './documentService.js';
 import { ensureLibraryMigrated } from './libraryMigration.js';
 import { folderChangeAllowed } from '../permissions.js';
 import { recordAction } from './activityService.js';
@@ -31,13 +37,6 @@ const toFolder = (r: folders.FolderRecord): DocumentFolder => ({
 });
 
 export { toFolder };
-
-const reservedRefusal = () =>
-  new AppError(
-    409,
-    'FOLDER_RESERVED',
-    'This folder belongs to an entry: it takes its name and place from the entry',
-  );
 
 export function cleanFolderName(name: string): string {
   const cleaned = [...name]
@@ -129,8 +128,11 @@ export async function createFolder(ctx: Ctx, input: CreateFolderRequest): Promis
   await ensureLibraryMigrated(uid);
   const name = cleanFolderName(input.name);
   const parentId = input.parentId ?? null;
-  if (parentId && (await pathUp(uid, parentId)).length >= MAX_DEPTH) {
-    throw invalidMove(`Folders can be nested at most ${MAX_DEPTH} levels deep`);
+  if (parentId) {
+    const path = await pathUp(uid, parentId);
+    requireAddInto(path[0]!);
+    if (path.length >= MAX_DEPTH)
+      throw invalidMove(`Folders can be nested at most ${MAX_DEPTH} levels deep`);
   }
   if ((await folders.listChildren(uid, parentId)).some((f) => sameName(f.name, name))) {
     throw nameTaken(name);
@@ -164,7 +166,7 @@ export async function updateFolder(
     (renaming && !folderChangeAllowed(current, 'rename')) ||
     (moving && !folderChangeAllowed(current, 'move'))
   )
-    throw reservedRefusal();
+    throw managedFolderRefusal(current);
   if (input.parentId !== undefined && input.parentId !== current.parentId) {
     await moveItems(ctx, { fileIds: [], folderIds: [id], targetId: input.parentId });
   }
@@ -200,6 +202,7 @@ export async function moveItems(
     const all = await folders.listAll(uid);
     const byId = new Map(all.map((f) => [f.id, f]));
     if (targetId && !byId.has(targetId)) throw notFound('That folder no longer exists');
+    if (targetId) requireAddInto(byId.get(targetId)!);
     const targetPath: string[] = [];
     for (let at = targetId; at && targetPath.length <= MAX_DEPTH + 1;) {
       targetPath.push(at);
@@ -208,7 +211,8 @@ export async function moveItems(
     const moving = [...new Set(input.folderIds)]
       .map((fid) => byId.get(fid))
       .filter((f): f is folders.FolderRecord => !!f && f.parentId !== targetId);
-    if (moving.some((f) => !folderChangeAllowed(f, 'move'))) throw reservedRefusal();
+    const fixed = moving.find((f) => !folderChangeAllowed(f, 'move'));
+    if (fixed) throw managedFolderRefusal(fixed);
     if (moving.some((f) => targetPath.includes(f.id))) {
       throw invalidMove('A folder can’t be moved into itself or one of its own folders');
     }
@@ -224,12 +228,13 @@ export async function moveItems(
     for (const f of moving) await folders.update(uid, f.id, { parentId: targetId, updatedAt: now });
     movedFolders = moving.map((f) => f.id);
   } else {
-    await requireFolderOrRoot(uid, targetId);
+    requireAddInto(await requireFolderOrRoot(uid, targetId));
   }
 
   const files = [...(await documents.getMany(uid, input.fileIds)).values()].filter(
     (d) => d.folderId !== targetId,
   );
+  await requireFilesChangeable(uid, files, 'move');
   await documents.setFolder(
     uid,
     files.map((d) => d.id),
@@ -301,6 +306,7 @@ export async function deleteFolder(
 ): Promise<void> {
   const uid = ctx.userId;
   const folder = await requireFolder(uid, id);
+  if (!folderChangeAllowed(folder, 'delete')) throw managedFolderRefusal(folder);
   if (contents === 'delete') return deleteItems(ctx, { fileIds: [], folderIds: [id] });
 
   const [childFolders, childFiles] = await Promise.all([
@@ -338,15 +344,44 @@ async function removeFolders(uid: string, ids: string[]) {
   await Promise.all(ids.map((id) => links.removeAllFor(uid, `folder:${id}`)));
 }
 
+/** Throws if any of `files` sits in a folder an entry or miniapp manages. */
+async function requireFilesChangeable(
+  uid: string,
+  files: { folderId: string | null }[],
+  change: 'move' | 'delete',
+) {
+  const at = await folders.getMany(
+    uid,
+    files.map((d) => d.folderId).filter((x): x is string => !!x),
+  );
+  for (const d of files)
+    requireFileChange(d.folderId ? (at.get(d.folderId) ?? null) : null, change);
+}
+
 /**
  * Deletes files, and folders with everything inside them. Files go first; if any of them fails
  * the folders are kept, so nothing is left pointing at a folder that no longer exists.
+ * From Documents, nothing managed may be among them (a managed folder anywhere in the selection,
+ * or a file an entry or miniapp manages); `managed` is for those services themselves.
  */
-export async function deleteItems(ctx: Ctx, input: LibrarySelection): Promise<void> {
+export async function deleteItems(
+  ctx: Ctx,
+  input: LibrarySelection,
+  opts: { managed?: boolean } = {},
+): Promise<void> {
   const uid = ctx.userId;
-  const folderIds = input.folderIds.length
-    ? [...subtree(await folders.listAll(uid), input.folderIds)]
-    : [];
+  const all = input.folderIds.length ? await folders.listAll(uid) : [];
+  const folderIds = input.folderIds.length ? [...subtree(all, input.folderIds)] : [];
+  if (!opts.managed) {
+    const ids = new Set(folderIds);
+    const fixed = all.find((f) => ids.has(f.id) && !folderChangeAllowed(f, 'delete'));
+    if (fixed) throw managedFolderRefusal(fixed);
+    await requireFilesChangeable(
+      uid,
+      [...(await documents.getMany(uid, input.fileIds)).values()],
+      'delete',
+    );
+  }
   const inside = folderIds.length ? await documents.listInFolders(uid, folderIds) : [];
   const fileIds = [...new Set([...input.fileIds, ...inside.map((d) => d.id)])];
 

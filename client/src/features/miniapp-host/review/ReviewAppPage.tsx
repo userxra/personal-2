@@ -146,6 +146,7 @@ function Review({
     author: m.author,
     reasons: m.permissions,
     fingerprint: inspection?.fingerprint ?? null,
+    ...(m.system && { system: true }),
   };
   const sameCode =
     review?.manifest.fingerprint && inspection?.fingerprint
@@ -240,6 +241,16 @@ function Review({
           <Meta label="Category">{CATEGORY_LABEL[m.category]}</Meta>
           <Meta label="Author">{m.author}</Meta>
           <Meta label="Version">{m.version}</Meta>
+          {m.system && (
+            <Meta label="Kind">
+              <span className="text-warn">System app</span>
+              <span className="text-ink-muted">
+                {' '}
+                · once published it is on every screen without being got from the Store, and can’t
+                be removed
+              </span>
+            </Meta>
+          )}
           <Meta label="Description">{m.description}</Meta>
           {m.dataUse && <Meta label="Data it keeps">{m.dataUse}</Meta>}
           <Meta label="Features">

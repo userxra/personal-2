@@ -10,7 +10,7 @@ import { LinksPanel } from '../links/LinksPanel';
 import { folderUsage, formatSize, useFolderSizes } from './api';
 import { usageLabel } from './DeleteFolderDialog';
 import { FolderGlyph } from './FileIcons';
-import { entryOfFolder, locationLabel, type FolderTree } from './folderTree';
+import { locationLabel, managedLabel, managerOf, type FolderTree } from './folderTree';
 
 /** Side panel for one folder: where it is, what's in it, and what it is linked to. */
 export function FolderPanel({
@@ -74,7 +74,7 @@ function Body({
   });
   const sizes = useFolderSizes();
   const current = tree.byId.get(folder.id) ?? folder;
-  const entry = entryOfFolder(current);
+  const manager = managerOf(current);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -83,7 +83,7 @@ function Body({
           <ChevronLeft className="h-5 w-5" />
         </IconButton>
         <span className="flex min-w-0 flex-1 items-center gap-2 pl-2">
-          <FolderGlyph className="h-4 w-4" />
+          <FolderGlyph className="h-4 w-4" managed={!!manager} />
           <span className="truncate text-sm text-ink">{current.name}</span>
         </span>
         {!current.reservedFor && (
@@ -106,19 +106,36 @@ function Body({
             <dt className="text-[0.8125rem] text-ink-faint">Location</dt>
             <dd className="mt-0.5 text-ink">{locationLabel(tree, current.parentId)}</dd>
           </div>
-          {current.reservedFor && (
+          {manager && (
             <div>
               <dt className="text-[0.8125rem] text-ink-faint">Kept for</dt>
               <dd className="mt-0.5 text-ink">
-                {entry ? (
-                  <Link to={hrefFor(entry.type, entry.id)} className="text-accent hover:underline">
-                    Open the entry
-                  </Link>
-                ) : (
-                  'Files attached to entries'
+                <span className="text-managed">{managedLabel(manager)}</span>
+                {manager.kind === 'entry' && (
+                  <>
+                    {' · '}
+                    <Link
+                      to={hrefFor(manager.ref.type, manager.ref.id)}
+                      className="text-accent hover:underline"
+                    >
+                      Open the entry
+                    </Link>
+                  </>
+                )}
+                {manager.kind === 'app' && manager.appId === 'wallpaper' && (
+                  <>
+                    {' · '}
+                    <Link to="/miniapps/wallpaper" className="text-accent hover:underline">
+                      Open Wallpaper
+                    </Link>
+                  </>
                 )}
                 <span className="mt-0.5 block text-2xs text-ink-faint">
-                  Named and placed by the entry, so it can&apos;t be renamed or moved here.
+                  {manager.kind === 'entry'
+                    ? 'Its files are managed from the entry: Documents can’t rename, move or delete them, or add to the folder.'
+                    : manager.kind === 'app'
+                      ? 'Its files are managed by the app (and from Settings or the Store): Documents can’t rename, move or delete them, or add to the folder.'
+                      : 'Made and named by the site: it can’t be renamed, moved or deleted here, nor added to.'}
                 </span>
               </dd>
             </div>

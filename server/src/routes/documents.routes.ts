@@ -1,5 +1,4 @@
 import { Router } from 'express';
-import { pipeline } from 'node:stream/promises';
 import { z } from 'zod';
 import { asyncHandler } from '../lib/asyncHandler.js';
 import { badRequest } from '../lib/errors.js';
@@ -12,6 +11,7 @@ import { ctxOf } from '../services/context.js';
 import * as documentService from '../services/documentService.js';
 import * as folderService from '../services/folderService.js';
 import { idParams, tagList } from './schemas.js';
+import { parseRange, sendStoredFile } from './sendFile.js';
 
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 
@@ -63,15 +63,6 @@ const deleteFolderQuery = z.object({ contents: z.enum(['move', 'delete']).option
 const fileQuery = z.object({ download: z.enum(['1']).optional() });
 
 const uploadLimiter = createLimiter({ name: 'upload', windowMs: 60 * 60 * 1000, max: 200 });
-
-/** `bytes=start-` or `bytes=start-end`; anything else (suffix, multi-range) gets the whole file. */
-function parseRange(header: string | undefined): { start: number; end?: number } | undefined {
-  const m = header?.match(/^bytes=(\d+)-(\d*)$/);
-  if (!m) return undefined;
-  const start = Number(m[1]);
-  const end = m[2] ? Number(m[2]) : undefined;
-  return end === undefined || end >= start ? { start, end } : undefined;
-}
 
 export const documentRoutes = Router();
 documentRoutes.use(authenticate, requirePermission('content:manage-own'));
@@ -228,22 +219,7 @@ for (const which of ['file', 'thumb'] as const) {
         which,
         parseRange(req.get('range')),
       );
-      const download = req.query.download === '1' || !f.inline;
-      res.set({
-        'Content-Type': f.mime,
-        'Content-Disposition': `${download ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(f.name)}`,
-        'Cache-Control': 'private, max-age=31536000, immutable',
-        'X-Content-Type-Options': 'nosniff',
-        'Accept-Ranges': 'bytes',
-        ...(f.mime === 'text/plain' && { 'Content-Security-Policy': 'sandbox' }),
-      });
-      if (f.range) {
-        res.status(206).set({
-          'Content-Range': `bytes ${f.range.start}-${f.range.end}/${f.size}`,
-          'Content-Length': String(f.range.end - f.range.start + 1),
-        });
-      }
-      await pipeline(f.stream, res);
+      await sendStoredFile(res, f, req.query.download === '1');
     }),
   );
 }

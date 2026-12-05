@@ -9,7 +9,15 @@ import { cn } from '../../lib/cn';
 import { formatAgo } from '../../lib/dates';
 import { fileKind, formatSize } from './api';
 import { FileThumb, FolderGlyph } from './FileIcons';
-import { reservedNote, SORT_LABEL, type ItemKey, type Sort, type SortKey } from './folderTree';
+import {
+  managedLabel,
+  reservedNote,
+  SORT_LABEL,
+  type ItemKey,
+  type Manager,
+  type Sort,
+  type SortKey,
+} from './folderTree';
 
 export type Entry =
   | { kind: 'folder'; key: ItemKey; folder: DocumentFolder }
@@ -36,6 +44,8 @@ export interface ItemHandlers {
   locate?: (folderId: string | null) => string;
   /** Bytes stored in a folder and below it; undefined until known. */
   folderBytes?: (folderId: string) => number | undefined;
+  /** Who manages the item, if anyone (a managed folder, or a file of an entry or app). */
+  managerOf: (e: Entry) => Manager | null;
 }
 
 /** Shown on hover or focus with a mouse; always shown on touch screens (no hover there). */
@@ -174,6 +184,7 @@ function ListRow({ entry, h }: { entry: Entry; h: ItemHandlers }) {
   const where = h.locate?.(isFolder ? entry.folder.parentId : entry.file.folderId);
   const bytes = isFolder ? h.folderBytes?.(entry.folder.id) : entry.file.size;
   const size = bytes === undefined ? null : formatSize(bytes);
+  const manager = h.managerOf(entry);
 
   return (
     <li
@@ -203,11 +214,16 @@ function ListRow({ entry, h }: { entry: Entry; h: ItemHandlers }) {
         className="flex min-w-0 items-center gap-3 py-2 text-left"
       >
         {isFolder ? (
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-sm bg-accent/10">
-            <FolderGlyph />
+          <span
+            className={cn(
+              'flex h-10 w-10 shrink-0 items-center justify-center rounded-sm',
+              manager ? 'bg-managed/10' : 'bg-accent/10',
+            )}
+          >
+            <FolderGlyph managed={!!manager} />
           </span>
         ) : (
-          <FileThumb doc={entry.file} />
+          <FileThumb doc={entry.file} managed={!!manager} />
         )}
         <span className="min-w-0 flex-1">
           <span
@@ -221,6 +237,9 @@ function ListRow({ entry, h }: { entry: Entry; h: ItemHandlers }) {
           </span>
           {where !== undefined && (
             <span className="hidden truncate text-2xs text-ink-faint sm:block">{where}</span>
+          )}
+          {manager && (
+            <span className="block truncate text-2xs text-managed">{managedLabel(manager)}</span>
           )}
         </span>
       </button>
@@ -306,6 +325,7 @@ function FolderTile({
   const size = bytes === undefined ? undefined : formatSize(bytes);
   const kept = reservedNote(entry.folder);
   const note = where ?? (kept ? [kept, size].filter(Boolean).join(' · ') : size);
+  const managed = !!kept;
   return (
     <li
       draggable
@@ -317,12 +337,17 @@ function FolderTile({
       {...drop.props}
       className={cn(
         'group/item flex h-12 items-center rounded border pl-2.5 transition-colors',
-        selected ? 'border-accent/60 bg-accent/10' : 'border-line hover:bg-surface-2/60',
+        selected
+          ? 'border-accent/60 bg-accent/10'
+          : managed
+            ? 'border-managed/35 bg-managed/[0.06] hover:bg-managed/10'
+            : 'border-line hover:bg-surface-2/60',
         drop.over && 'border-accent bg-accent/15',
       )}
     >
       <span className="relative flex h-5 w-5 shrink-0 items-center justify-center">
         <FolderGlyph
+          managed={managed}
           className={cn(
             (selected || selecting) && 'invisible',
             '[@media(hover:hover)]:group-hover/item:invisible',
@@ -341,7 +366,11 @@ function FolderTile({
         className="flex h-full min-w-0 flex-1 flex-col justify-center pl-2.5 text-left"
       >
         <span className="truncate text-sm font-medium text-ink">{entry.folder.name}</span>
-        {note !== undefined && <span className="truncate text-2xs text-ink-faint">{note}</span>}
+        {note !== undefined && (
+          <span className={cn('truncate text-2xs', managed ? 'text-managed' : 'text-ink-faint')}>
+            {note}
+          </span>
+        )}
       </button>
       <ItemMenu entry={entry} h={h} />
     </li>
@@ -354,6 +383,7 @@ function FileCard({ entry, selecting, h }: { entry: Entry; selecting: boolean; h
   const selected = h.selected.has(entry.key);
   const where = h.locate?.(d.folderId);
   const always = selected || selecting;
+  const manager = h.managerOf(entry);
   return (
     <li
       draggable
@@ -372,7 +402,7 @@ function FileCard({ entry, selecting, h }: { entry: Entry; selecting: boolean; h
           selected && 'outline outline-2 outline-offset-2 outline-accent/70',
         )}
       >
-        <FileThumb doc={d} size="lg" />
+        <FileThumb doc={d} size="lg" managed={!!manager} />
         <span className="mt-1.5 flex items-center gap-1">
           <span className="min-w-0 flex-1 truncate text-sm text-ink">{d.name}</span>
           {d.favorite && (
@@ -382,6 +412,9 @@ function FileCard({ entry, selecting, h }: { entry: Entry; selecting: boolean; h
         <span className="block truncate text-2xs text-ink-faint">
           {where ?? `${fileKind(d.mime, d.name)} · ${formatSize(d.size)}`}
         </span>
+        {manager && (
+          <span className="block truncate text-2xs text-managed">{managedLabel(manager)}</span>
+        )}
       </button>
       <span
         className={cn(

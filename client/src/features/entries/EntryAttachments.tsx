@@ -16,6 +16,7 @@ import { Loading } from '../../components/ui/misc';
 import { useConfirm } from '../../context/ConfirmContext';
 import { useToast } from '../../context/ToastContext';
 import { errorMessage } from '../../lib/apiFetch';
+import { useBackToClose } from '../../lib/backClose';
 import { useHoldWork } from '../../lib/busy';
 import { cn } from '../../lib/cn';
 import { fileKind, fileUrl, formatSize } from '../documents/api';
@@ -309,6 +310,8 @@ function AttachmentViewer({
   const closeFn = useRef(onClose);
   closeFn.current = onClose;
   useHoldWork(true);
+  // Back closes the viewer, not the entry under it.
+  useBackToClose(true, () => closeFn.current());
 
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;

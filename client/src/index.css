@@ -31,6 +31,8 @@
   --ok: 130 174 145;
   --warn: 207 172 112;
   --bad: 216 131 131;
+  /* Folders and files the site manages for entries and miniapps (Documents). */
+  --managed: 186 160 222;
   /* Chart steps of the accent hue, validated for contrast and colour-blind separation. */
   --chart-1: 108 147 220; /* #6c93dc received */
   --chart-2: 61 94 168; /* #3d5ea8 pending */
@@ -53,6 +55,7 @@
   --ok: 46 116 76;
   --warn: 142 98 24;
   --bad: 166 56 56;
+  --managed: 108 74 158;
   --chart-1: 58 98 179; /* #3a62b3 */
   --chart-2: 115 149 220; /* #7395dc */
 }

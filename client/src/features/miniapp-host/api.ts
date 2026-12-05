@@ -1,5 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { MiniappSettings, MiniappState } from '../../../../shared/types';
+import type {
+  DocumentFile,
+  MiniappSettings,
+  MiniappState,
+  MiniappWallpapers,
+} from '../../../../shared/types';
 import { apiFetch } from '../../lib/apiFetch';
 import { isLive } from './access';
 import { MINIAPPS } from './registry';
@@ -56,30 +61,58 @@ export function useDeleteData() {
   });
 }
 
+export const WALLPAPERS_KEY = ['miniapps', 'wallpapers'] as const;
+
+/** The owner's own wallpaper pictures (Documents / Miniapps / wallpaper). */
+export function useWallpapers() {
+  return useQuery({
+    queryKey: WALLPAPERS_KEY,
+    queryFn: () => apiFetch<MiniappWallpapers>('/miniapps/wallpapers'),
+    staleTime: 60_000,
+  });
+}
+
+type WallpaperChoice = { template: string } | { file: string } | { image: string };
+
 export function useSetWallpaper() {
   const qc = useQueryClient();
   const apply = (settings: MiniappSettings) =>
     qc.setQueryData<MiniappState>(STATE_KEY, (s) => (s ? { ...s, settings } : s));
-  const template = useMutation({
-    mutationFn: (id: string) =>
-      apiFetch<{ settings: MiniappSettings }>('/miniapps/wallpaper', {
-        method: 'PUT',
-        body: { template: id },
-      }),
+  const choose = useMutation({
+    mutationFn: (body: WallpaperChoice) =>
+      apiFetch<{ settings: MiniappSettings }>('/miniapps/wallpaper', { method: 'PUT', body }),
     onSuccess: ({ settings }) => apply(settings),
   });
+  /** One picture; the list refreshes when all of a batch is done (`onSettled` of the caller). */
   const upload = useMutation({
     mutationFn: (file: File) => {
       const form = new FormData();
-      form.append('image', file);
-      return apiFetch<{ settings: MiniappSettings }>('/miniapps/wallpaper', {
+      form.append('file', file);
+      return apiFetch<{ file: DocumentFile }>('/miniapps/wallpapers', {
         method: 'POST',
         body: form,
       });
     },
-    onSuccess: ({ settings }) => apply(settings),
+    onSettled: () => void qc.invalidateQueries({ queryKey: WALLPAPERS_KEY }),
   });
-  return { template, upload };
+  /** A picture's id, or `legacy` for the first version's picture. */
+  const remove = useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<{ settings: MiniappSettings }>(`/miniapps/wallpapers/${id}`, { method: 'DELETE' }),
+    onSuccess: ({ settings }, id) => {
+      apply(settings);
+      qc.setQueryData<MiniappWallpapers>(WALLPAPERS_KEY, (w) =>
+        w
+          ? {
+              ...w,
+              items: w.items.filter((f) => f.id !== id),
+              legacy: id === 'legacy' ? null : w.legacy,
+            }
+          : w,
+      );
+    },
+  });
+  return { choose, upload, remove };
 }
 
 /** Saves the screen's arrangement (and folders, when given); the screen shows it at once. */

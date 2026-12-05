@@ -1,6 +1,6 @@
 import { useMiniappState } from './api';
 import { usePictureTone } from './pictureTone';
-import { wallpaperStyle } from './wallpapers';
+import { isPicture, wallpaperStyle } from './wallpapers';
 
 /**
  * How the phone's bottom bar should look over the miniapps screen's wallpaper: frosted, and
@@ -13,6 +13,6 @@ export function useWallpaperNavTone(onScreen: boolean): 'light' | 'dark' | 'them
   const wallpaper = onScreen ? state.data?.settings.wallpaper : undefined;
   const tone = usePictureTone(wallpaper);
   if (!onScreen) return null;
-  if (wallpaper?.kind === 'image') return tone?.bar ?? 'light';
+  if (isPicture(wallpaper)) return tone?.bar ?? 'light';
   return wallpaperStyle(wallpaper).ink;
 }

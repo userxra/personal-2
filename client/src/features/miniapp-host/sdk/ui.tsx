@@ -5,7 +5,12 @@ import { cn } from '../../../lib/cn';
 import { deny, MiniappContext } from './context';
 
 export { Button, IconButton } from '../../../components/ui/Button';
+export { useConfirm } from '../../../context/ConfirmContext';
+export { useBackToClose } from '../../../lib/backClose';
 export { cn };
+
+/** "12 KB", "3.4 MB": sizes as the site shows them. */
+export { formatSize as formatBytes } from '../../documents/api';
 
 /**
  * Short messages at the bottom of the screen, optionally with one action ("Undo"). Needs

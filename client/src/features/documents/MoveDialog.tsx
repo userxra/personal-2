@@ -6,7 +6,7 @@ import { errorMessage } from '../../lib/apiFetch';
 import { cn } from '../../lib/cn';
 import { useCreateFolder } from './api';
 import { FolderGlyph } from './FileIcons';
-import type { FolderTree } from './folderTree';
+import { isManaged, type FolderTree } from './folderTree';
 import { NameDialog } from './NameDialog';
 
 export interface MoveTarget {
@@ -65,6 +65,8 @@ function Picker({
   const subfolders = tree.children(at);
   const alreadyHere = target.from.every((f) => f === at);
   const intoItself = at !== null && blocked(at);
+  // Managed folders can be looked into (for folders made there earlier), not added to.
+  const managed = isManaged(here);
 
   const move = () => {
     setBusy(true);
@@ -110,7 +112,7 @@ function Picker({
                     : 'hover:bg-surface-2 active:bg-surface-2/60',
                 )}
               >
-                <FolderGlyph className="h-4 w-4" />
+                <FolderGlyph className="h-4 w-4" managed={isManaged(f)} />
                 <span className="min-w-0 flex-1 truncate text-ink">{f.name}</span>
                 {!off && tree.children(f.id).length > 0 && (
                   <ChevronRight className="h-4 w-4 text-ink-faint" />
@@ -126,13 +128,23 @@ function Picker({
         )}
       </ul>
 
+      {managed && !error && (
+        <p className="border-t border-line px-4 py-2 text-xs text-managed">
+          Managed folder: nothing can be moved into it.
+        </p>
+      )}
       {error && (
         <p className="border-t border-line px-4 py-2 text-sm text-bad" role="alert">
           {error}
         </p>
       )}
       <div className="flex shrink-0 items-center gap-2 border-t border-line p-3">
-        <Button variant="ghost" size="sm" onClick={() => setNaming(true)} disabled={intoItself}>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setNaming(true)}
+          disabled={intoItself || managed}
+        >
           <FolderPlus className="h-4 w-4" /> New folder
         </Button>
         <span className="flex-1" />
@@ -143,7 +155,7 @@ function Picker({
           size="sm"
           variant="primary"
           busy={busy}
-          disabled={alreadyHere || intoItself}
+          disabled={alreadyHere || intoItself || managed}
           onClick={move}
         >
           {alreadyHere ? 'Already here' : 'Move here'}

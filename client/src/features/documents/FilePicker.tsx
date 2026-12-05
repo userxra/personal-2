@@ -193,7 +193,7 @@ function Picker({
               <FileThumb doc={o.file} />
             ) : (
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-sm bg-accent/10">
-                <FolderGlyph />
+                <FolderGlyph managed={!!o.folder.reservedFor} />
               </span>
             )}
             <span className="min-w-0 flex-1">
