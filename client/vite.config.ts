@@ -18,9 +18,15 @@ function buildId(): string {
 
 export default defineConfig({
   resolve: {
-    // The one thing miniapps (client/miniapps/) may import from the site: their toolkit.
+    // The one thing miniapps (client/miniapps/) may import from the site: their toolkit; and
+    // kernel apps (client/kernel/) theirs, the framework's.
     alias: {
-      '@miniapp/sdk': fileURLToPath(new URL('./src/features/miniapp-host/sdk/index.ts', import.meta.url)),
+      '@miniapp/sdk': fileURLToPath(
+        new URL('./src/features/miniapp-host/sdk/index.ts', import.meta.url),
+      ),
+      '@miniapp/kernel': fileURLToPath(
+        new URL('./src/features/miniapp-host/framework/index.ts', import.meta.url),
+      ),
     },
   },
   define: {

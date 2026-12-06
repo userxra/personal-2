@@ -31,8 +31,9 @@ const pages = {
   SettingsPage: () => import('./pages/SettingsPage'),
   ProfilePage: () => import('./features/profile/ProfilePage'),
   NotFoundPage: () => import('./pages/NotFoundPage'),
-  MiniappsPage: () => import('./features/miniapp-host/MiniappsPage'),
-  MiniappScreen: () => import('./features/miniapp-host/MiniappScreen'),
+  // Drawn by kernel apps (client/kernel/): the launcher and system UI.
+  MiniappHomeScreen: () => import('./features/miniapp-host/framework/HomeScreen'),
+  MiniappAppWindow: () => import('./features/miniapp-host/framework/AppWindow'),
   MiniappReviewPage: () => import('./features/miniapp-host/review/ReviewListPage'),
   MiniappReviewAppPage: () => import('./features/miniapp-host/review/ReviewAppPage'),
 };
@@ -60,8 +61,8 @@ const VaultPage = lazy(pages.VaultPage);
 const SettingsPage = lazy(pages.SettingsPage);
 const ProfilePage = lazy(pages.ProfilePage);
 const NotFoundPage = lazy(pages.NotFoundPage);
-const MiniappsPage = lazy(pages.MiniappsPage);
-const MiniappScreen = lazy(pages.MiniappScreen);
+const MiniappHomeScreen = lazy(pages.MiniappHomeScreen);
+const MiniappAppWindow = lazy(pages.MiniappAppWindow);
 const MiniappReviewPage = lazy(pages.MiniappReviewPage);
 const MiniappReviewAppPage = lazy(pages.MiniappReviewAppPage);
 
@@ -144,11 +145,11 @@ export default function App() {
 
             <Route path="vault" element={<VaultPage />} />
 
-            <Route path="miniapps" element={<MiniappsPage />} />
+            <Route path="miniapps" element={<MiniappHomeScreen />} />
             <Route path="miniapps/store/:appId" element={<StorePageMoved />} />
             <Route path="miniapps/review" element={<MiniappReviewPage />} />
             <Route path="miniapps/review/:appId" element={<MiniappReviewAppPage />} />
-            <Route path="miniapps/:appId" element={<MiniappScreen />} />
+            <Route path="miniapps/:appId" element={<MiniappAppWindow />} />
             <Route path="profile" element={<ProfilePage />} />
             <Route path="settings" element={<SettingsPage />} />
             <Route path="*" element={<NotFoundPage />} />

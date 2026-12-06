@@ -433,7 +433,7 @@ export interface DocumentFolder {
   /**
    * A folder the site manages for something else (a "managed" folder): `entries` (the top
    * "Entries" folder), `entries:<kind>` (its Journal, Writing and Ideas folders), `<kind>:<entry
-   * id>` (one entry's attachments), `miniapps` (the top "Miniapps" folder) or `miniapps:<app id>`
+   * id>` (one entry's attachments), `miniapps` (the top "AppData" folder) or `miniapps:<app id>`
    * (one miniapp's files). Documents can't rename, move or delete them or put anything in them,
    * and the files in an entry's or app's own folder are changed only from there. Null otherwise.
    */
@@ -1125,7 +1125,7 @@ export interface ActivityRequest {
 /** The miniapps screen's background: a built-in template, or an uploaded picture. */
 /**
  * The miniapps screen's background: a built-in template, one of the owner's pictures (a file in
- * Documents / Miniapps / wallpaper), or the single picture of the first wallpaper version
+ * Documents / AppData / wallpaper), or the single picture of the first wallpaper version
  * (`image`, still shown until the owner deletes it).
  */
 export type MiniappWallpaper =
@@ -1155,7 +1155,7 @@ export interface MiniappFileLimits {
   allBytes: number;
 }
 
-/** One miniapp's files (Documents / Miniapps / <app id>). */
+/** One miniapp's files (Documents / AppData / <app id>). */
 export interface MiniappFiles {
   /** Oldest first. */
   items: DocumentFile[];

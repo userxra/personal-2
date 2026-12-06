@@ -9,7 +9,7 @@ export default defineMiniapp<null>({
   about: [
     'Built-in backgrounds that follow the site’s colours, and a few quiet solids.',
     'Up to 15 pictures of your own, resized and stripped of location and other details.',
-    'The pictures are kept in Documents › Miniapps › wallpaper, managed from here only.',
+    'The pictures are kept in Documents › AppData › wallpaper, managed from here only.',
   ],
   version: '1.0.0',
   category: 'tools',

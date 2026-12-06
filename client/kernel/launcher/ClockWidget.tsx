@@ -1,5 +1,5 @@
-import { cn } from '../../lib/cn';
-import { useNow } from './sdk/dates';
+import { useNow } from '@miniapp/sdk';
+import { cn } from '@miniapp/kernel';
 
 /**
  * The built-in clock: the time large and the date above it, straight on the wallpaper, like a

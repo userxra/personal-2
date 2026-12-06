@@ -1,11 +1,14 @@
-import { Link } from 'react-router-dom';
-import { may } from './access';
-import { enabledApps, useMiniappState } from './api';
-import { MiniappIcon } from './MiniappIcon';
-import { MiniappRuntime } from './Runtime';
+import {
+  enabledApps,
+  Link,
+  may,
+  MiniappIcon,
+  MiniappRuntime,
+  useMiniappState,
+} from '@miniapp/kernel';
 
 /** Widgets of the miniapps whose "Widget on Home" is on. Nothing at all when there are none. */
-export function HomeWidgets() {
+export default function HomeWidgets() {
   const state = useMiniappState();
   const apps = enabledApps(state.data).filter(
     (a) => a.Widget && state.data?.apps[a.id]?.onHome && may(a, state.data, 'app.widget'),

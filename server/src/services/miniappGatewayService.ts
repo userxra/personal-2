@@ -14,6 +14,7 @@ import * as documentRepo from '../data/documentRepo.js';
 import * as repo from '../data/miniappRepo.js';
 import * as users from '../data/userRepo.js';
 import { AppError, badRequest, notFound } from '../lib/errors.js';
+import { isReservedAppId } from '../permissions.js';
 import { notifyChange, type Ctx } from './context.js';
 import { miniappUsage } from './activityService.js';
 import { listDocuments as listOwnDocuments, openDocument, toDocument } from './documentService.js';
@@ -53,6 +54,16 @@ export interface Caller {
   preview: boolean;
 }
 
+/** Another app's data: a miniapp's, never a kernel app's. */
+function requireMiniapp(otherId: string) {
+  if (isReservedAppId(otherId))
+    throw new AppError(403, 'MINIAPP_PERMISSION', 'Kernel apps are part of the site');
+}
+
+/**
+ * The caller holds `permission`: a kernel app always (inside `requireAllowed`), a miniapp as
+ * reviewed and allowed. A trial run in Review only reads.
+ */
 async function allow(ctx: Ctx, caller: Caller, permission: MiniappPermission, write = false) {
   if (caller.preview) {
     if (write)
@@ -77,7 +88,8 @@ export async function profile(ctx: Ctx, caller: Caller) {
  */
 export async function apps(ctx: Ctx, caller: Caller, canReview: boolean) {
   await allow(ctx, caller, 'system.apps');
-  const [reviewed, installed] = await Promise.all([catalog(), repo.listApps(ctx.userId)]);
+  const [reviewed, all] = await Promise.all([catalog(), repo.listApps(ctx.userId)]);
+  const installed = all.filter((a) => !isReservedAppId(a.id));
   return {
     apps: [...new Set([...Object.keys(reviewed), ...installed.map((a) => a.id)])].map((id) => {
       const mine = installed.find((a) => a.id === id);
@@ -116,6 +128,7 @@ export async function usage(
 /** `kernel.appData`: another app's data. */
 export async function readAppData(ctx: Ctx, caller: Caller, otherId: string): Promise<MiniappData> {
   await allow(ctx, caller, 'kernel.appData');
+  requireMiniapp(otherId);
   return getData(ctx, otherId, true);
 }
 
@@ -127,12 +140,13 @@ export async function writeAppData(
   rev: number | null,
 ) {
   await allow(ctx, caller, 'kernel.appData', true);
+  requireMiniapp(otherId);
   return putData(ctx, otherId, data, rev);
 }
 
 // ---------------------------------------------------------------- app.files
 
-/** `app.files`: the app's own files (Documents / Miniapps / <app id>). */
+/** `app.files`: the app's own files (Documents / AppData / <app id>). */
 export async function listFiles(ctx: Ctx, caller: Caller): Promise<MiniappFiles> {
   await allow(ctx, caller, 'app.files');
   return files.listFiles(ctx, caller.appId);
@@ -173,7 +187,7 @@ export async function deleteFile(ctx: Ctx, caller: Caller, fileId: string): Prom
 export const MAX_PICKED = 100;
 
 /**
- * The owner's own folders: not managed, and not inside a managed folder (Entries, Miniapps).
+ * The owner's own folders: not managed, and not inside a managed folder (Entries, AppData).
  * Those are each feature's own and never shown to an app.
  */
 async function ownFolders(uid: string) {
@@ -338,10 +352,15 @@ export async function storageInfo(ctx: Ctx, caller: Caller): Promise<StorageInfo
 
 // ---------------------------------------------------------------- kernel.apps
 
-/** Another app, never the calling app itself; the wallpaper's pictures are not another app's data. */
+/**
+ * Another miniapp: never the calling app itself, and never a kernel app (part of the framework,
+ * not something an app manages).
+ */
 function requireOther(caller: Caller, otherId: string) {
   if (otherId === caller.appId)
     throw new AppError(403, 'MINIAPP_PERMISSION', 'An app can only manage other miniapps');
+  if (isReservedAppId(otherId))
+    throw new AppError(403, 'MINIAPP_PERMISSION', 'Kernel apps are part of the site');
 }
 
 /**

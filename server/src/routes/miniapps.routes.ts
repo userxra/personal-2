@@ -12,7 +12,9 @@ import {
   can,
   MINIAPP_PERMISSIONS,
   MINIAPP_TIERS,
+  isKernelApp,
   isMiniappPermission,
+  isReservedAppId,
   requirePermission,
 } from '../permissions.js';
 import { MAX_RANGE_DAYS } from '../services/activityService.js';
@@ -26,8 +28,6 @@ import { parseRange, sendStoredFile } from './sendFile.js';
 /** Miniapps: install state, per-app data and the screen's wallpaper (see client/miniapps/). */
 const appId = z.string().regex(/^[a-z][a-z0-9-]{1,39}$/, 'Not a miniapp id');
 const appParams = z.object({ appId });
-/** Names of the screen's own parts: never a miniapp (Review is the host's, outside the apps it judges). */
-const BUILT_IN = new Set(['review']);
 const fileId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 /** Wallpaper pictures and miniapp files. */
 const uploadLimiter = createLimiter({
@@ -210,7 +210,8 @@ miniappRoutes.post(
   requirePermission('miniapps:review'),
   validate({ params: appParams, body: decisionBody }),
   asyncHandler(async (req, res) => {
-    if (BUILT_IN.has(req.params.appId!)) throw badRequest('Not a miniapp id');
+    // Review and the kernel apps are the site's own: never reviewed.
+    if (isReservedAppId(req.params.appId!)) throw badRequest('Not a miniapp id');
     res.json({ review: await review.decide(ctxOf(req), req.params.appId!, req.body) });
   }),
 );
@@ -221,8 +222,11 @@ miniappRoutes.post(
 
 const previewQuery = z.object({ preview: z.enum(['1']).optional() });
 const callerOf = (req: Request) => {
-  if (BUILT_IN.has(req.params.appId!)) throw badRequest('Not a miniapp id');
+  // A kernel app calls with its own id (it holds every permission); Review is not an app.
+  if (isReservedAppId(req.params.appId!) && !isKernelApp(req.params.appId!))
+    throw badRequest('Not a miniapp id');
   const preview = req.query.preview === '1';
+  if (preview && isKernelApp(req.params.appId!)) throw badRequest('Kernel apps aren’t reviewed');
   if (preview && !canReview(req)) throw badRequest('Only a reviewer can try apps in review');
   return { appId: req.params.appId!, preview };
 };
@@ -290,7 +294,7 @@ miniappRoutes.put(
   }),
 );
 
-// app.files: the app's own files in Documents / Miniapps / <app id>.
+// app.files: the app's own files in Documents / AppData / <app id>.
 const fileParams = z.object({ appId, fileId });
 const fileQuery = previewQuery.extend({ download: z.enum(['1']).optional() });
 

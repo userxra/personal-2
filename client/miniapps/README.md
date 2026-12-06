@@ -6,16 +6,17 @@ code: the site finds them by itself, and a miniapp can only use the toolkit `@mi
 
 This file is the recipe. To make a new miniapp, follow it; nothing outside this folder needs to
 change. How the platform works underneath (isolation, every permission, the gateway, review,
-system apps): [`docs/MINIAPPS.md`](../../docs/MINIAPPS.md).
+system apps, kernel apps): [`docs/miniapps/README.md`](../../docs/miniapps/README.md); step-by-step
+checklists: [`docs/miniapps/RECIPES.md`](../../docs/miniapps/RECIPES.md).
 
 **If your app needs something the toolkit doesn't offer** (a hook, a permission, data from the
 site), don't build around it: stop and tell the owner what is missing and how you would add it.
-It is added only once they agree (`docs/MINIAPPS.md`, "Adding a capability").
+It is added only once they agree (`docs/miniapps/PERMISSIONS.md`, "Adding a capability").
 
 ## Rules
 
 - One folder per app: `client/miniapps/<id>/`. The folder name is the app's `id`: lower-case
-  letters, digits and dashes (`water`, `mood-log`). Not `store`, `wallpaper` or `review`. **Never rename it**
+  letters, digits and dashes (`water`, `mood-log`). Not `review`, `launcher` or `system-ui` (the host's and the kernel apps'). **Never rename it**
   once used: the app's saved data is stored under its id.
 - A miniapp may import **only**: `react`, `lucide-react`, `@miniapp/sdk`, and its own files
   (`./something`). Lint fails on anything else (the site's code, other miniapps, other packages).
@@ -153,7 +154,7 @@ the `teeth` app does, so the manifest stays small.)
 | `useMiniappList()`                                                         | `system.apps`                       | Every miniapp: id, name, icon, `about` (its manifest summary), review status and versions, what it asked for and was granted, what the owner allowed (`consent`) and picked (`documentScope`), installed, on Home, has data; plus `canReview`.                                                                                                                                                                                                                                                                          |
 | `useMiniappUsage({ from, to })`                                            | `system.usage.miniapps`             | Time in the miniapps area by place (`screen`, `store`, `store:<id>`, `wallpaper`, `review`, `app:<id>`, `app:<id>:<view>`), per day (at most 400 days) and all time.                                                                                                                                                                                                                                                                                                                                                    |
 | `useKernel()`                                                              | `kernel.appData`                    | `readAppData(id)`, `writeAppData(id, data, rev)`: any app's data.                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `useAppFiles()`                                                            | `app.files`                         | `{ files, used, allUsed, limits, upload(file), remove(id), urlOf(id, { thumb?, download? }), denied }`: the app's own files in Documents / Miniapps / <app id>. Uploads past the limits are refused.                                                                                                                                                                                                                                                                                                                    |
+| `useAppFiles()`                                                            | `app.files`                         | `{ files, used, allUsed, limits, upload(file), remove(id), urlOf(id, { thumb?, download? }), denied }`: the app's own files in Documents / AppData / <app id>. Uploads past the limits are refused.                                                                                                                                                                                                                                                                                                                     |
 | `useStorageInfo()`                                                         | `system.storage`                    | What miniapps keep: all together and each app's data and files, with the limits. Nothing outside miniapps.                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `useDocuments()`                                                           | `documents.read` or `documents.all` | `{ allowed, scope, pick(), request(), list(folderId?), urlOf(id, { thumb?, download? }) }`: with `documents.read` only what the owner picked in Settings (`pick()` opens the picker); with `documents.all` every own file. Read only, never managed folders. `list` asks first if needed. Meant for `askWhenUsed`.                                                                                                                                                                                                      |
 | `useAppManager()`                                                          | `kernel.apps`                       | `setInstalled(id, on)`, `setOnHome(id, on)`, `clearApp(id)` (data and files) for other apps; never itself or a system app's place.                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -182,7 +183,7 @@ Like a phone's: an app gets only what it asks for **and** the owner grants. Four
 | normal    | `app.fullScreen`        | `fullScreen` and `useStatusBarColor`.                           |
 | normal    | `app.notify`            | `useToast`.                                                     |
 | sensitive | `account.profile`       | The account's display name and since when it exists.            |
-| sensitive | `app.files`             | Files of its own in Documents / Miniapps / <app id> (limits).   |
+| sensitive | `app.files`             | Files of its own in Documents / AppData / <app id> (limits).    |
 | sensitive | `documents.read`        | Only the folders and files the owner picks for it, read only.   |
 | system    | `system.apps`           | Which miniapps there are and which are on the account.          |
 | system    | `system.usage.miniapps` | Time spent in the miniapps area, by app and part.               |

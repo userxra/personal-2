@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react';
-import { holdWork } from '../../lib/busy';
+import { holdWork } from '@miniapp/kernel';
 
 /**
  * Rearranging tiles by dragging, like a phone's home screen, without a library.

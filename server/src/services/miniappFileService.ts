@@ -17,7 +17,7 @@ import { ensureReserved } from './reservedFolders.js';
 
 /**
  * Files miniapps keep (with `app.files`), and the wallpaper's pictures. They are ordinary
- * Documents files in managed folders: Documents / Miniapps / <app id>. Like an entry's
+ * Documents files in managed folders: Documents / AppData / <app id>. Like an entry's
  * attachments (entryAttachmentService), this is the only door an app has into Documents, and it
  * is narrow:
  * - an app reaches only files directly in its own folder (`miniappMayManageFile`);
@@ -36,6 +36,8 @@ export const LIMITS: MiniappFileLimits = {
 };
 
 const ROOT_KEY = 'miniapps';
+/** The managed root's name in Documents (it was "Miniapps" before; see reservedFolders.ts). */
+export const ROOT_NAME = 'AppData';
 const appKey = (appId: string) => `miniapps:${appId}`;
 export const appOfKey = (key: string | null | undefined) =>
   key?.startsWith('miniapps:') ? key.slice(9) : null;
@@ -45,8 +47,8 @@ async function ensureAppFolder(uid: string, appId: string): Promise<folders.Fold
     key: ROOT_KEY,
     id: 'miniapps-root',
     parentId: null,
-    name: 'Miniapps',
-    // A hand-made "Miniapps" folder stays the owner's: the managed one becomes "Miniapps (2)".
+    name: ROOT_NAME,
+    // A hand-made "AppData" folder stays the owner's: the managed one becomes "AppData (2)".
     adopt: false,
   });
   return ensureReserved(uid, {

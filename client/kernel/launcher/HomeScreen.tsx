@@ -1,43 +1,49 @@
 import { Info, LayoutGrid, Minus, MinusCircle, Plus } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import type { KeyboardEvent, MouseEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { PAGE_FRAME } from '../../components/shell/PageHeader';
-import { Dialog } from '../../components/ui/Dialog';
-import { PointMenu, type MenuItem } from '../../components/ui/Menu';
-import { useToast } from '../../context/ToastContext';
-import { errorMessage } from '../../lib/apiFetch';
-import { useHoldWork } from '../../lib/busy';
-import { cn } from '../../lib/cn';
-import { may } from './access';
-import { enabledApps, useMiniappState, useSetInstall, useSetLayout } from './api';
-import { sumBadges, useBadges, type Badge } from './badges';
-import { CLOCK_ICON } from './builtins';
 import { ClockWidget } from './ClockWidget';
 import { FolderView } from './FolderView';
-import { iconLookOf } from './iconLooks';
-import { launchFrom } from './launch';
-import {
-  baseKeys,
-  CLOCK_KEY,
-  dropIntoFolder,
-  folderKey,
-  isIcon,
-  keysToSave,
-  screenTiles,
-  takeOutOfFolder,
-  waitingForReview,
-  widgetKey,
-  type Folders,
-  type IconTile,
-  type Tile,
-} from './layout';
-import { MiniappIcon } from './MiniappIcon';
-import { usePictureTone } from './pictureTone';
-import { MiniappRuntime, pathOf } from './Runtime';
 import { BadgeDot, FolderIcon, type Tone } from './tiles';
 import { useDragReorder } from './useDragReorder';
-import { inkClass, isPicture, wallpaperStyle } from './wallpapers';
+import {
+  baseKeys,
+  CLOCK_ICON,
+  CLOCK_KEY,
+  cn,
+  Dialog,
+  dropIntoFolder,
+  enabledApps,
+  errorMessage,
+  folderKey,
+  iconLookOf,
+  inkClass,
+  isIcon,
+  isPicture,
+  keysToSave,
+  launchFrom,
+  Link,
+  may,
+  MiniappIcon,
+  MiniappRuntime,
+  PAGE_FRAME,
+  pathOf,
+  PointMenu,
+  screenTiles,
+  sumBadges,
+  takeOutOfFolder,
+  useBadges,
+  useHoldWork,
+  useMiniappState,
+  useNavigate,
+  usePictureTone,
+  useSetInstall,
+  useSetLayout,
+  useToast,
+  waitingForReview,
+  wallpaperStyle,
+  widgetKey,
+} from '@miniapp/kernel';
+import type { Badge, Folders, IconTile, MenuItem, Tile } from '@miniapp/kernel';
 
 /** Small rounded buttons that sit on the wallpaper (Edit, Done, Add widget). */
 const PILL: Record<Tone, string> = {
@@ -56,7 +62,7 @@ const GLASS =
  * an icon held over another icon makes a folder (or goes into a folder); widgets can be added
  * and removed; apps taken off the screen. Opening an app grows its icon into the screen.
  */
-export default function MiniappsPage() {
+export default function HomeScreen() {
   const state = useMiniappState();
   const toast = useToast();
   const navigate = useNavigate();

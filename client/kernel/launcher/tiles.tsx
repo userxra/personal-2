@@ -1,8 +1,5 @@
-import { cn } from '../../lib/cn';
-import type { Badge } from './badges';
-import { iconLookOf } from './iconLooks';
-import type { IconTile } from './layout';
-import { MiniappIcon, SQUIRCLE_MASK } from './MiniappIcon';
+import { cn, iconLookOf, MiniappIcon, SQUIRCLE_MASK } from '@miniapp/kernel';
+import type { Badge, IconTile } from '@miniapp/kernel';
 
 export type Tone = 'light' | 'dark' | 'theme';
 

@@ -228,7 +228,7 @@ export function AboutPage({ nav, list }: { nav: Nav; list: AppList }) {
         </Group>
         <p className="px-1 text-xs text-ink-faint">
           Miniapps are small apps built into this site. Each one runs only with what its review
-          granted, keeps its data in your account, and keeps its files in Documents › Miniapps.
+          granted, keeps its data in your account, and keeps its files in Documents › AppData.
         </p>
       </div>
     </div>

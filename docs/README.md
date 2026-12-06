@@ -11,7 +11,8 @@ the same change.
 | [ARCHITECTURE.md](ARCHITECTURE.md)                          | How the parts fit: server layers, client structure, Firestore model, realtime |
 | [API.md](API.md)                                            | Every route: who may call it, its service, error format, rules for new routes |
 | [STORAGE.md](STORAGE.md)                                    | Files and folders, managed folders, storage areas, every limit and allowance  |
-| [MINIAPPS.md](MINIAPPS.md)                                  | The miniapp platform: isolation, permissions, gateway, review, system apps    |
+| [miniapps/](miniapps/README.md)                             | The miniapp platform: layers, permissions, kernel and system apps, recipes    |
+| [DOCUMENTS_API.md](DOCUMENTS_API.md)                        | Using Documents from the browser, a server feature, a miniapp or outside      |
 | [`client/miniapps/README.md`](../client/miniapps/README.md) | Building a miniapp: rules, manifest, toolkit, checklist                       |
 | [FEATURES.md](FEATURES.md)                                  | What exists, where its code is, known gaps                                    |
 | [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md)                        | Tokens, type, layout, components, the look to keep                            |
@@ -21,16 +22,18 @@ the same change.
 
 ## Which to read for what
 
-| You are about to...                                | Read                                                                       |
-| -------------------------------------------------- | -------------------------------------------------------------------------- |
-| add or change a route, or a service                | API.md, ARCHITECTURE.md (server), DECISIONS.md                             |
-| touch uploads, files, folders or storage limits    | STORAGE.md, API.md (Documents)                                             |
-| build or change a miniapp                          | `client/miniapps/README.md`, then MINIAPPS.md                              |
-| give miniapps something new (data, files, a place) | MINIAPPS.md, "The one rule" and "Adding a capability": ask the owner first |
-| change permissions or roles                        | `server/src/permissions.ts`, API.md, MINIAPPS.md                           |
-| change how something looks                         | DESIGN_SYSTEM.md (and don't restyle what wasn't asked)                     |
-| touch the vault or locked entries                  | DECISIONS.md 25, 27-29, ARCHITECTURE.md                                    |
-| run, test or deploy                                | DEVELOPMENT.md                                                             |
+| You are about to...                                   | Read                                                                      |
+| ----------------------------------------------------- | ------------------------------------------------------------------------- |
+| add or change a route, or a service                   | API.md, ARCHITECTURE.md (server), DECISIONS.md                            |
+| touch uploads, files, folders or storage limits       | STORAGE.md, API.md (Documents)                                            |
+| build or change a miniapp                             | `client/miniapps/README.md`, then miniapps/RECIPES.md                     |
+| give miniapps something new (data, files, a place)    | miniapps/README.md (rule 1), miniapps/PERMISSIONS.md: ask the owner first |
+| change the miniapps screen or an app's window         | miniapps/KERNEL.md (kernel apps in `client/kernel/`)                      |
+| store files for a feature, or use Documents elsewhere | DOCUMENTS_API.md, STORAGE.md                                              |
+| change permissions or roles                           | `server/src/permissions.ts`, API.md, miniapps/PERMISSIONS.md              |
+| change how something looks                            | DESIGN_SYSTEM.md (and don't restyle what wasn't asked)                    |
+| touch the vault or locked entries                     | DECISIONS.md 25, 27-29, ARCHITECTURE.md                                   |
+| run, test or deploy                                   | DEVELOPMENT.md                                                            |
 
 ## Ground rules, in short
 

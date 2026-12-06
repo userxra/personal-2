@@ -21,6 +21,7 @@ import {
   requireFolderOrRoot,
 } from './documentService.js';
 import { ensureLibraryMigrated } from './libraryMigration.js';
+import { renameOldDefaults } from './reservedFolders.js';
 import { folderChangeAllowed, storageQuota } from '../permissions.js';
 import { scanFiles } from './storageUsageService.js';
 import { recordAction } from './activityService.js';
@@ -117,11 +118,18 @@ export async function searchFolders(uid: string, tokens: string[]) {
   return (await folders.listAll(uid)).filter((f) => matchesAll(buildSearchTerms(f.name), tokens));
 }
 
+/**
+ * Every folder, the owner's own first and then the managed ones (`reservedFor`: entries'
+ * attachments, AppData), each by name.
+ */
 export async function listFolders(ctx: Ctx): Promise<DocumentFolder[]> {
   await ensureLibraryMigrated(ctx.userId);
-  return (await folders.listAll(ctx.userId))
+  const all = await renameOldDefaults(ctx.userId, await folders.listAll(ctx.userId));
+  return all
     .map(toFolder)
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort(
+      (a, b) => Number(!!a.reservedFor) - Number(!!b.reservedFor) || a.name.localeCompare(b.name),
+    );
 }
 
 export async function createFolder(ctx: Ctx, input: CreateFolderRequest): Promise<DocumentFolder> {
