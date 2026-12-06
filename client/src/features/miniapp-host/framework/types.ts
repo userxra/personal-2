@@ -1,4 +1,5 @@
 import type { ComponentType, LazyExoticComponent } from 'react';
+import kernelApps from '../../../../../shared/kernelApps.json';
 
 /**
  * Roles, as a phone's: a part of the miniapps area that one kernel app draws (Android's
@@ -12,6 +13,11 @@ export interface KernelRoles {
   homeWidgets: object;
   /** The window around one running miniapp at /miniapps/:appId (a phone's system UI). */
   appWindow: { appId: string };
+  /**
+   * Shows the owner each permission request, one at a time, by opening Settings on top
+   * (Android's PermissionController). Mounted once, everywhere in the signed-in site.
+   */
+  permissionController: object;
 }
 
 export type KernelRole = keyof KernelRoles;
@@ -31,11 +37,12 @@ export interface KernelAppDefinition {
 }
 
 /**
- * Every kernel app. It must match `KERNEL_APPS` in server/src/permissions.ts, which is what
- * makes the server let them through with every permission, and keeps miniapps off these ids.
+ * Every kernel app: `shared/kernelApps.json`, the one list both apps read. The server lets these
+ * ids through with every permission (`KERNEL_APPS` in server/src/permissions.ts) and keeps
+ * miniapps off them; the registry here refuses a kernel app folder that isn't listed.
  */
-export const KERNEL_APP_IDS = ['launcher', 'system-ui'] as const;
-export type KernelAppId = (typeof KERNEL_APP_IDS)[number];
+export const KERNEL_APP_IDS: readonly string[] = kernelApps;
+export type KernelAppId = string;
 
 export const isKernelAppId = (id: string): id is KernelAppId =>
   (KERNEL_APP_IDS as readonly string[]).includes(id);
@@ -43,9 +50,7 @@ export const isKernelAppId = (id: string): id is KernelAppId =>
 /** Declares a kernel app (checked when the site loads). */
 export function defineKernelApp(def: KernelAppDefinition): KernelAppDefinition {
   if (!isKernelAppId(def.id))
-    throw new Error(
-      `Kernel app "${def.id}" isn't listed in KERNEL_APP_IDS (client) and KERNEL_APPS (server)`,
-    );
+    throw new Error(`Kernel app "${def.id}" isn't listed in shared/kernelApps.json`);
   if (!/^\d+\.\d+\.\d+$/.test(def.version))
     throw new Error(`Kernel app "${def.id}": version must look like 1.0.0`);
   return def;

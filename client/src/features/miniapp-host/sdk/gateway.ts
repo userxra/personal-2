@@ -19,11 +19,11 @@ import type {
   MiniappWallpapers,
   StorageInfo,
 } from '../../../../../shared/types';
-import { API_BASE, apiFetch } from '../../../lib/apiFetch';
+import { apiFetch } from './frame/net';
 /** The miniapps state query (as in ../api, not imported: the toolkit stays below the host). */
 const STATE_KEY = ['miniapps', 'state'] as const;
 import { useMiniapp, type MiniappSummary } from './context';
-import type { MiniappIconSpec } from './types';
+import type { MiniappIconImage } from './types';
 
 /**
  * What an app can reach beyond its own data. Each hook needs one permission and asks the server
@@ -82,7 +82,7 @@ export interface MiniappListItem {
   id: string;
   /** Name and icon, when the app is in this build. */
   name: string;
-  icon: MiniappIconSpec | null;
+  icon: MiniappIconImage | null;
   status: MiniappReviewStatus | null;
   /** The version approved for the Store (null: never approved). */
   version: string | null;
@@ -219,7 +219,10 @@ export interface AppFiles {
   /** Uploads one file (refused past the limits; nothing is saved in a trial run). */
   upload: (file: File) => Promise<AppFile>;
   remove: (id: string) => Promise<void>;
-  /** An address for `<img src>`, `<video src>` or a download link. */
+  /**
+   * The file's source, for `<AppImage src>`, `useBlobUrl(src)` (a `<video src>`) or
+   * `downloadFile(src)`. Not a web address: the frame reaches nothing by itself.
+   */
   urlOf: (id: string, opts?: { thumb?: boolean; download?: boolean }) => string;
 }
 
@@ -241,9 +244,7 @@ export function useAppFiles(): AppFiles {
     async (file: File) => {
       if (!allowed) throw new Error('app.files was not granted');
       if (trial) throw new Error('A trial run in Review never saves anything');
-      const form = new FormData();
-      form.append('file', file);
-      const res = await apiFetch<{ file: DocumentFile }>(base, { method: 'POST', body: form });
+      const res = await apiFetch<{ file: DocumentFile }>(base, { method: 'POST', file });
       void refresh();
       return res.file;
     },
@@ -264,7 +265,7 @@ export function useAppFiles(): AppFiles {
       if (opts.download) q.set('download', '1');
       if (trial) q.set('preview', '1');
       const qs = q.toString();
-      return `${API_BASE}${base}/${id}/${opts.thumb ? 'thumb' : 'file'}${qs ? `?${qs}` : ''}`;
+      return `${base}/${id}/${opts.thumb ? 'thumb' : 'file'}${qs ? `?${qs}` : ''}`;
     },
     [base, trial],
   );
@@ -410,7 +411,7 @@ export interface AppDocuments {
    * picked), read only. Asks first if needed; throws if the owner doesn't allow it.
    */
   list: (folderId?: string | null) => Promise<MiniappDocuments>;
-  /** An address for `<img src>` or a download link (works once allowed). */
+  /** The file's source for `<AppImage src>` or `downloadFile(src)` (works once allowed). */
   urlOf: (id: string, opts?: { thumb?: boolean; download?: boolean }) => string;
 }
 
@@ -452,7 +453,7 @@ export function useDocuments(): AppDocuments {
       const q = new URLSearchParams(suffix);
       if (opts.download) q.set('download', '1');
       const qs = q.toString();
-      return `${API_BASE}${base}/${id}/${opts.thumb ? 'thumb' : 'file'}${qs ? `?${qs}` : ''}`;
+      return `${base}/${id}/${opts.thumb ? 'thumb' : 'file'}${qs ? `?${qs}` : ''}`;
     },
     [base, suffix],
   );
@@ -471,8 +472,9 @@ export interface WallpaperAccess {
   upload: (file: File) => Promise<DocumentFile>;
   /** Deletes a picture (a file id, or `legacy`); the screen goes back to the default if it was on. */
   remove: (id: string) => Promise<void>;
+  /** A picture's source, for `<AppImage src>`. */
   urlOf: (id: string, opts?: { thumb?: boolean }) => string;
-  /** The first version's single picture. */
+  /** The first version's single picture (a source, as `urlOf`). */
   legacyUrl: (version: string) => string;
 }
 
@@ -510,11 +512,9 @@ export function useWallpaper(): WallpaperAccess {
   const upload = useCallback(
     async (file: File) => {
       check();
-      const form = new FormData();
-      form.append('file', file);
       const res = await apiFetch<{ file: DocumentFile }>(`${base}/pictures`, {
         method: 'POST',
-        body: form,
+        file,
       });
       after();
       return res.file;
@@ -534,11 +534,11 @@ export function useWallpaper(): WallpaperAccess {
   const preview = trial ? '?preview=1' : '';
   const urlOf = useCallback(
     (id: string, opts: { thumb?: boolean } = {}) =>
-      `${API_BASE}${base}/pictures/${id}/${opts.thumb ? 'thumb' : 'file'}${preview}`,
+      `${base}/pictures/${id}/${opts.thumb ? 'thumb' : 'file'}${preview}`,
     [base, preview],
   );
   const legacyUrl = useCallback(
-    (version: string) => `${API_BASE}${base}/legacy/${version}${preview}`,
+    (version: string) => `${base}/legacy/${version}${preview}`,
     [base, preview],
   );
   return { ...r, choose, upload, remove, urlOf, legacyUrl };

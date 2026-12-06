@@ -17,6 +17,8 @@ the API.
   `requirePermission(...)` (roles: `user`, `admin`, `superadmin`); everything under a user's own
   data needs `content:manage-own`. Data is always under `users/{uid}`, so no route can reach
   another person's content.
+- **Sandboxed pages:** any request with `Origin: null` (a sandboxed frame, such as a miniapp's)
+  is refused with 403 `OPAQUE_ORIGIN` before any route (`middleware/originGuard.ts`, decision 51).
 - **Validation:** every body, query and params goes through zod (`middleware/validate.ts`).
 - **Errors:** `{ "error": { "code": "SOME_CODE", "message": "...", "details"?: {...} } }` with an
   HTTP status (`lib/errors.ts`: `AppError`, `notFound`, `badRequest`, `conflict`, `forbidden`).

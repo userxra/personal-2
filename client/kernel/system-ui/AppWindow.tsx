@@ -5,8 +5,7 @@ import {
   miniappById,
   MiniappFrame,
   MiniappIcon,
-  MiniappRuntime,
-  Page,
+  MiniappHost,
   statusOf,
   useMiniappState,
 } from '@miniapp/kernel';
@@ -63,21 +62,13 @@ export default function AppWindow({ appId }: { appId: string }) {
       </MiniappFrame>
     );
 
-  // First opening: Settings asks for what it needs before it runs (MiniappRuntime).
-  const App = def.App;
+  // The app runs in its own sandboxed frame, filling the screen under the title bar (or all of
+  // it, full screen). First opening: Settings asks for what it needs before it runs.
   if (def.fullScreen && may(def, state.data, 'app.fullScreen'))
-    return (
-      <Page width="narrow">
-        <MiniappRuntime definition={def} place="app">
-          <App />
-        </MiniappRuntime>
-      </Page>
-    );
+    return <MiniappHost key={def.id} app={def} place="app" layout="full" fill />;
   return (
-    <MiniappFrame title={def.name} icon={icon}>
-      <MiniappRuntime definition={def} place="app">
-        <App />
-      </MiniappRuntime>
+    <MiniappFrame title={def.name} icon={icon} fill>
+      <MiniappHost key={def.id} app={def} place="app" layout="page" fill />
     </MiniappFrame>
   );
 }

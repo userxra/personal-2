@@ -11,6 +11,7 @@ import type {
   MiniappPermissionTier,
   Role,
 } from '../../shared/types.js';
+import { readFileSync } from 'node:fs';
 import { forbidden, unauthorized } from './lib/errors.js';
 
 export interface AuthUser {
@@ -343,13 +344,20 @@ export function grantable(
 
 /**
  * Kernel apps (client/kernel/<id>/): the parts of the miniapps framework that are built as apps
- * (the launcher that draws the miniapps screen, the window around a running app), like a
- * phone's platform-signed privileged apps (its launcher, its system UI). They come with the
- * site's own code, are never in the catalog, the Store or Review, have no icon, can't be removed,
- * and hold every miniapp permission without being asked. This list must match the folders in
- * client/kernel/ (the client refuses a kernel app that isn't listed here, see its registry).
+ * (the launcher, the window around a running app, the permission controller), like a phone's
+ * platform-signed privileged apps. They come with the site's own code, are never in the
+ * catalog, the Store or Review, have no icon, can't be removed, and hold every miniapp
+ * permission without being asked.
+ *
+ * The list is shared with the client: `shared/kernelApps.json`, the one place a kernel app is
+ * registered (the client refuses a kernel app folder that isn't listed there). It is read once
+ * at start, from the same relative place in `src/` and in the built `dist/`.
  */
-export const KERNEL_APPS: readonly string[] = ['launcher', 'system-ui'];
+export const KERNEL_APPS: readonly string[] = Object.freeze(
+  JSON.parse(
+    readFileSync(new URL('../../shared/kernelApps.json', import.meta.url), 'utf8'),
+  ) as string[],
+);
 
 export const isKernelApp = (appId: string): boolean => KERNEL_APPS.includes(appId);
 

@@ -24,7 +24,7 @@ import {
   Link,
   may,
   MiniappIcon,
-  MiniappRuntime,
+  MiniappHost,
   PAGE_FRAME,
   pathOf,
   PointMenu,
@@ -408,7 +408,7 @@ export default function HomeScreen() {
           ...(byKey.has(CLOCK_KEY) ? [] : [CLOCK_KEY]),
           ...apps
             .filter(
-              (a) => a.Widget && may(a, state.data, 'app.widget') && !byKey.has(widgetKey(a.id)),
+              (a) => a.widget && may(a, state.data, 'app.widget') && !byKey.has(widgetKey(a.id)),
             )
             .map((a) => a.id),
         ]}
@@ -471,7 +471,6 @@ function TileView({
     );
 
   if (tile.kind === 'widget') {
-    const Widget = tile.app.Widget!;
     return (
       <div
         className={cn('flex flex-col items-center gap-1.5', jiggle)}
@@ -485,9 +484,7 @@ function TileView({
           )}
         >
           <div className="w-full min-w-0">
-            <MiniappRuntime definition={tile.app} place="widget">
-              <Widget />
-            </MiniappRuntime>
+            <MiniappHost app={tile.app} place="widget" layout="widget" />
           </div>
           {/* While arranging, a widget is something to move, not to use. */}
           {editing && (
@@ -635,7 +632,6 @@ function AddWidgetDialog({
         {available.map((k) => {
           const app = k === CLOCK_KEY ? null : apps.find((a) => a.id === k);
           if (k !== CLOCK_KEY && !app) return null;
-          const Widget = app?.Widget;
           const name = app ? app.name : 'Clock';
           return (
             <section key={k}>
@@ -660,10 +656,8 @@ function AddWidgetDialog({
                 ref={(el) => el?.setAttribute('inert', '')}
                 className="pointer-events-none mt-3 select-none rounded-lg border border-line bg-surface p-3"
               >
-                {app && Widget ? (
-                  <MiniappRuntime definition={app} place="widget">
-                    <Widget />
-                  </MiniappRuntime>
+                {app?.widget ? (
+                  <MiniappHost app={app} place="widget" layout="widget" />
                 ) : (
                   <ClockWidget ink="text-ink" />
                 )}

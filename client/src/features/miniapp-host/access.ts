@@ -3,7 +3,7 @@ import type {
   MiniappPermission,
   MiniappState,
 } from '../../../../shared/types';
-import type { MiniappDefinition } from './sdk/types';
+import type { AppManifest } from './registry';
 
 /**
  * What review decided about an app in this build:
@@ -15,17 +15,17 @@ import type { MiniappDefinition } from './sdk/types';
  */
 export type AppStatus = 'published' | 'update' | 'waiting' | 'rejected' | 'unpublished';
 
-export const requestedOf = (def: MiniappDefinition) =>
+export const requestedOf = (def: AppManifest) =>
   Object.keys(def.permissions) as MiniappPermission[];
 
 export function entryOf(
-  def: MiniappDefinition,
+  def: AppManifest,
   state: MiniappState | undefined,
 ): MiniappCatalogEntry | null {
   return state?.catalog[def.id] ?? null;
 }
 
-export function statusOf(def: MiniappDefinition, state: MiniappState | undefined): AppStatus {
+export function statusOf(def: AppManifest, state: MiniappState | undefined): AppStatus {
   const e = entryOf(def, state);
   if (!e) return 'waiting';
   if (e.status !== 'published') return e.status;
@@ -34,7 +34,7 @@ export function statusOf(def: MiniappDefinition, state: MiniappState | undefined
 }
 
 /** May run at all (it is in the Store). */
-export const isLive = (def: MiniappDefinition, state: MiniappState | undefined) =>
+export const isLive = (def: AppManifest, state: MiniappState | undefined) =>
   entryOf(def, state)?.status === 'published';
 
 /**
@@ -42,7 +42,7 @@ export const isLive = (def: MiniappDefinition, state: MiniappState | undefined) 
  * (nothing unless it is in the Store).
  */
 export function reviewGrantsOf(
-  def: MiniappDefinition,
+  def: AppManifest,
   state: MiniappState | undefined,
 ): Set<MiniappPermission> {
   const e = entryOf(def, state);
@@ -63,7 +63,7 @@ export const needsConsent = (state: MiniappState | undefined, p: MiniappPermissi
  * apps hold what review granted (the server decides the same in `miniappAllowed`).
  */
 export function grantsOf(
-  def: MiniappDefinition,
+  def: AppManifest,
   state: MiniappState | undefined,
 ): Set<MiniappPermission> {
   const granted = reviewGrantsOf(def, state);
@@ -75,7 +75,7 @@ export function grantsOf(
 /** How the owner is asked for a permission: at first launch, or when a feature first uses it. */
 export type AskKind = 'required' | 'launch' | 'whenUsed';
 
-export function askKindOf(def: MiniappDefinition, p: MiniappPermission): AskKind {
+export function askKindOf(def: AppManifest, p: MiniappPermission): AskKind {
   if (def.required?.includes(p)) return 'required';
   if (def.askWhenUsed?.includes(p)) return 'whenUsed';
   return 'launch';
@@ -87,7 +87,7 @@ export function askKindOf(def: MiniappDefinition, p: MiniappPermission): AskKind
  * asked-when-used ones are never on it; system apps and apps not on the screen are never asked.
  */
 export function launchAsk(
-  def: MiniappDefinition,
+  def: AppManifest,
   state: MiniappState | undefined,
 ): { required: MiniappPermission[]; also: MiniappPermission[] } | null {
   const install = state?.apps[def.id];
@@ -102,7 +102,7 @@ export function launchAsk(
 }
 
 export const may = (
-  def: MiniappDefinition,
+  def: AppManifest,
   state: MiniappState | undefined,
   permission: MiniappPermission,
 ) => grantsOf(def, state).has(permission);
@@ -111,7 +111,7 @@ export const may = (
  * Waiting for a reviewer's decision: never reviewed, or this build's version (or what it asks
  * for) hasn't been decided on yet. Apps taken out of the Store wait for nothing.
  */
-export function needsReview(def: MiniappDefinition, state: MiniappState | undefined): boolean {
+export function needsReview(def: AppManifest, state: MiniappState | undefined): boolean {
   const e = entryOf(def, state);
   if (!e) return true;
   if (e.status === 'unpublished') return false;
@@ -130,7 +130,7 @@ export type ReviewState =
   'new' | 'update' | 'update-rejected' | 'published' | 'rejected' | 'unpublished';
 
 export function reviewStateOf(
-  def: MiniappDefinition,
+  def: AppManifest,
   e: MiniappCatalogEntry | null | undefined,
 ): ReviewState {
   if (!e) return 'new';

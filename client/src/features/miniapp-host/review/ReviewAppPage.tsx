@@ -23,8 +23,8 @@ import { MiniappFrame } from '../Frame';
 import { CATEGORY_LABEL, REVIEW_STATE_LABEL } from '../labels';
 import { MiniappIcon } from '../MiniappIcon';
 import { miniappById } from '../registry';
-import { MiniappRuntime } from '../Runtime';
-import type { MiniappDefinition } from '../sdk/types';
+import { FrameHost } from '../frame/FrameHost';
+import type { AppManifest } from '../registry';
 import { usePermissionCatalog, useReviews, useDecide } from './api';
 import { inspect, type Inspection } from './inspect';
 import { PermissionList, tierOf } from './PermissionList';
@@ -83,7 +83,7 @@ function Review({
   review,
   back,
 }: {
-  m: MiniappDefinition;
+  m: AppManifest;
   review: MiniappReview | null;
   back: { to: string; label: string };
 }) {
@@ -258,11 +258,10 @@ function Review({
           <Meta label="Features">
             {[
               'Its own screen',
-              m.Widget && 'a widget',
+              m.widget && 'a widget',
               m.badge && 'a badge',
               m.liveIcon && 'a live icon',
               m.fullScreen && 'full screen',
-              m.merge && 'merges offline changes',
             ]
               .filter(Boolean)
               .join(', ')}
@@ -330,20 +329,28 @@ function Review({
                   <X className="h-3 w-3" aria-hidden /> End
                 </button>
               </div>
-              <div className="max-h-[720px] overflow-y-auto px-4 pb-6">
-                <MiniappRuntime key={grantKey} definition={m} place="app" trial={{ grants }}>
-                  <m.App />
-                </MiniappRuntime>
-              </div>
+              {/* In its own sandboxed frame, as it runs for the owner. */}
+              <FrameHost
+                key={grantKey}
+                app={m}
+                place="app"
+                layout="trial"
+                trial={{ grants }}
+                style={{ height: 'min(720px, 75vh)' }}
+              />
             </div>
-            {m.Widget && (
+            {m.widget && (
               <div className="mx-auto max-w-[390px]">
                 <p className="section-label mb-2">Widget</p>
                 {grants.has('app.widget') ? (
                   <div className="rounded-md border border-line bg-surface p-3">
-                    <MiniappRuntime key={grantKey} definition={m} place="widget" trial={{ grants }}>
-                      <m.Widget />
-                    </MiniappRuntime>
+                    <FrameHost
+                      key={grantKey}
+                      app={m}
+                      place="widget"
+                      layout="widget"
+                      trial={{ grants }}
+                    />
                   </div>
                 ) : (
                   <p className="text-sm text-ink-faint">Not shown without “Show a widget”.</p>
@@ -487,7 +494,7 @@ function CodeReport({
   r,
   sameCode,
 }: {
-  m: MiniappDefinition;
+  m: AppManifest;
   r: Inspection;
   sameCode: boolean | null;
 }) {
@@ -619,7 +626,7 @@ function FindingList({
 }
 
 /** What this account has saved for the app, on request (reviewers may read it in Review). */
-function StoredData({ m, hasData }: { m: MiniappDefinition; hasData: boolean }) {
+function StoredData({ m, hasData }: { m: AppManifest; hasData: boolean }) {
   const [data, setData] = useState<MiniappData | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);

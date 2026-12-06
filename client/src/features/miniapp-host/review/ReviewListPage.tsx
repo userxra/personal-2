@@ -9,7 +9,7 @@ import { MiniappFrame } from '../Frame';
 import { REVIEW_STATE_LABEL } from '../labels';
 import { MiniappIcon } from '../MiniappIcon';
 import { MINIAPPS } from '../registry';
-import type { MiniappDefinition } from '../sdk/types';
+import type { AppManifest } from '../registry';
 import { useReviews } from './api';
 
 const GROUPS: { title: string; states: ReviewState[] }[] = [
@@ -83,7 +83,7 @@ function Row({
   state,
   reviewedAt,
 }: {
-  m: MiniappDefinition;
+  m: AppManifest;
   state: ReviewState;
   reviewedAt: string | null;
 }) {

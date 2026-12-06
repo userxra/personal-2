@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { KERNEL_APPS } from '../src/permissions.js';
-import { answerForTest, loggedInAs, signedUpAgent } from './helpers.js';
+import { answerForTest, app, loggedInAs, signedUpAgent } from './helpers.js';
+import request from 'supertest';
 import { stores } from './memory.js';
 import { publishForTest } from './memory3.js';
 import type { FolderRecord } from '../src/data/folderRepo.js';
@@ -12,7 +13,7 @@ const get = (agent: Agent, id: string) =>
 
 describe('kernel apps', () => {
   it('hold every permission without review, install or consent', async () => {
-    expect(KERNEL_APPS).toEqual(['launcher', 'system-ui']);
+    expect(KERNEL_APPS).toEqual(['launcher', 'system-ui', 'permission-controller']);
     publishForTest('teeth', ['app.storage']);
     const { agent } = await signedUpAgent();
     await get(agent, 'teeth');
@@ -98,5 +99,19 @@ describe('managed folders in Documents', () => {
       'AppData',
     ]);
     expect(stores.folders.get(user.id)!.get('miniapps-root')!.name).toBe('AppData');
+  });
+});
+
+describe('sandboxed frames', () => {
+  it('refuse requests from an opaque origin, signed in or not', async () => {
+    publishForTest('teeth', ['app.storage']);
+    const { agent } = await signedUpAgent();
+    await get(agent, 'teeth');
+    // What the site's own page sends works...
+    await agent.get('/api/miniapps/apps/teeth/data').expect(200);
+    // ...and the same request from a sandboxed frame (Origin: null) never reaches a route.
+    const res = await agent.get('/api/miniapps/apps/teeth/data').set('Origin', 'null').expect(403);
+    expect(res.body.error.code).toBe('OPAQUE_ORIGIN');
+    await request(app).post('/api/auth/login').set('Origin', 'null').send({}).expect(403);
   });
 });

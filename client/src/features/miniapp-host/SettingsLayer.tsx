@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import type { MiniappState } from '../../../../shared/types';
 import { useBackToClose } from '../../lib/backClose';
 import { miniappById } from './registry';
-import { MiniappRuntime } from './Runtime';
+import { FrameHost } from './frame/FrameHost';
 
 /** The system app that answers for the owner, as a phone's Settings does. */
 export const SETTINGS_APP = 'settings';
@@ -23,7 +23,8 @@ export function settingsReady(state: MiniappState | undefined): boolean {
 }
 
 /**
- * Settings opened on top of an app, for one request (`opened`: `ask:<app>:<p1>+<p2>`, or
+ * Settings opened on top of an app, for one request (shown by the permission controller,
+ * client/kernel/permission-controller/) (`opened`: `ask:<app>:<p1>+<p2>`, or
  * `pick:<app>` to choose what it may read). The app stays where it was underneath, and gets its
  * answer when Settings closes (its Done, or Back). The site itself never answers: it only opens
  * Settings, and Settings answers through its own permission (`kernel.permissions`).
@@ -39,23 +40,23 @@ export function SettingsLayer({ opened, onClose }: { opened: string; onClose: ()
     };
   }, []);
   if (!def) return null;
-  const App = def.App;
   return createPortal(
-    // Above the site's navigation, under dialogs (Settings' own confirmations) and toasts.
+    // Above the site's navigation, under dialogs and toasts. Settings runs in its own frame,
+    // filling the screen; its page is centred in it (no site navigation beside it).
     <div
       role="dialog"
       aria-modal="true"
       aria-label="Settings"
-      className="fixed inset-0 z-[45] overflow-y-auto overscroll-contain bg-bg"
+      className="fixed inset-0 z-[45] bg-bg"
     >
-      {/* Centred on the whole screen: no site navigation beside it. */}
-      <div className="mx-auto w-full max-w-[43rem] px-4 pb-safe pt-safe sm:px-6">
-        <div className="pb-8 pt-6 lg:pt-10">
-          <MiniappRuntime definition={def} place="app" opened={opened} close={onClose}>
-            <App />
-          </MiniappRuntime>
-        </div>
-      </div>
+      <FrameHost
+        app={def}
+        place="app"
+        layout="layer"
+        opened={opened}
+        onClose={onClose}
+        className="h-full"
+      />
     </div>,
     document.body,
   );

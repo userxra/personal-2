@@ -90,6 +90,7 @@ export function MobileNav() {
     <>
       <nav
         aria-label="Sections"
+        data-mobile-nav
         className={cn(
           'pb-safe fixed inset-x-0 bottom-0 z-30 border-t transition-colors lg:hidden',
           look.bar,

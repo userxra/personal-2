@@ -29,12 +29,12 @@ apps:
 | Android                                         | Here                                                                       |
 | ----------------------------------------------- | -------------------------------------------------------------------------- |
 | `/system/priv-app`, platform-signed             | `client/kernel/<id>/`, in the site's build                                 |
-| Privileged permission allowlist                 | `KERNEL_APPS` in `server/src/permissions.ts` (and `KERNEL_APP_IDS` client) |
+| Privileged permission allowlist                 | `shared/kernelApps.json` (server `KERNEL_APPS`, client `KERNEL_APP_IDS`)   |
 | Signature permissions / hidden framework APIs   | Every miniapp permission, plus `@miniapp/kernel` (the framework's code)    |
-| Roles (RoleManager), e.g. the home role         | `KernelRoles` (`home`, `homeWidgets`, `appWindow`), one holder each        |
+| Roles (RoleManager), e.g. the home role         | `KernelRoles` (`home`, `homeWidgets`, `appWindow`, `permissionController`) |
 | Launcher                                        | `launcher`: the miniapps screen and Home's widgets                         |
 | SystemUI                                        | `system-ui`: the window around a running miniapp                           |
-| PermissionController                            | The framework's request queue (`Runtime.tsx`) showing Settings on top      |
+| PermissionController                            | `permission-controller`: the request queue, showing Settings on top        |
 | Preinstalled system apps (Settings, Play Store) | System miniapps (Settings, Store, Wallpaper, Storage): reviewed, icons     |
 
 Sources: [Android permissions](https://source.android.com/docs/core/permissions),
@@ -49,7 +49,7 @@ Sources: [Android permissions](https://source.android.com/docs/core/permissions)
   import { defineKernelApp } from '@miniapp/kernel';
 
   export default defineKernelApp({
-    id: 'launcher', // = folder name, listed in KERNEL_APP_IDS and the server's KERNEL_APPS
+    id: 'launcher', // = folder name, listed in shared/kernelApps.json
     name: 'Launcher', // for docs and errors only: no icon, no Store page
     description: 'The miniapps screen, and miniapps’ widgets on Home.',
     version: '1.0.0',
@@ -60,12 +60,12 @@ Sources: [Android permissions](https://source.android.com/docs/core/permissions)
   });
   ```
 
-- It may import `react`, `react-dom`, `lucide-react`, `@miniapp/sdk`, `@miniapp/kernel` and its
-  own files (`./x`), and use no `fetch`, storage, cookies or `eval` (lint). Everything else of the
-  site comes through `@miniapp/kernel`.
-- It runs in `KernelRuntime`: the same context as a miniapp, so `@miniapp/sdk` hooks work in it,
-  but holding every permission, never asking, never in a trial. Its gateway calls carry its own
-  id and the server lets them through (`kernelAppMay`).
+- It may import `react`, `react-dom`, `lucide-react`, `@miniapp/kernel` and its own files
+  (`./x`), and use no `fetch`, storage, cookies or `eval` (lint). Everything of the site comes
+  through `@miniapp/kernel`. (`@miniapp/sdk` is for miniapps and runs only in their frames.)
+- It runs in the site's own page, not a frame (`RoleHost`): it is part of the site, built and
+  reviewed with it. If it calls the gateway, it calls with its own id and the server lets it
+  through with every permission (`kernelAppMay`).
 - It is never in the catalog, the Store, Review or the miniapps state; it has no consent, no
   install and can't be removed. Its own saved data (`useAppData`) is kept under its id but never
   listed as a miniapp's.
@@ -74,21 +74,23 @@ Sources: [Android permissions](https://source.android.com/docs/core/permissions)
 
 ## The kernel apps
 
-| Id          | Roles                 | Draws                                                                                                   | Files                                                                                                      |
-| ----------- | --------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `launcher`  | `home`, `homeWidgets` | `/miniapps`: wallpaper, clock, icons, folders, widgets, badges, arranging, Miniapp info; Home's widgets | `HomeScreen.tsx`, `FolderView.tsx`, `tiles.tsx`, `useDragReorder.ts`, `HomeWidgets.tsx`, `ClockWidget.tsx` |
-| `system-ui` | `appWindow`           | `/miniapps/:appId`: the title bar or full screen, and "not found / waiting / not on your screen"        | `AppWindow.tsx`                                                                                            |
+| Id                      | Roles                  | Draws                                                                                                   | Files                                                                                                      |
+| ----------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `launcher`              | `home`, `homeWidgets`  | `/miniapps`: wallpaper, clock, icons, folders, widgets, badges, arranging, Miniapp info; Home's widgets | `HomeScreen.tsx`, `FolderView.tsx`, `tiles.tsx`, `useDragReorder.ts`, `HomeWidgets.tsx`, `ClockWidget.tsx` |
+| `system-ui`             | `appWindow`            | `/miniapps/:appId`: the title bar or full screen, and "not found / waiting / not on your screen"        | `AppWindow.tsx`                                                                                            |
+| `permission-controller` | `permissionController` | Settings on top for each permission request, one at a time (Android's PermissionController)             | `PermissionController.tsx`                                                                                 |
 
 ## Roles
 
 `KernelRoles` in `miniapp-host/framework/types.ts` lists each role and the props its holder gets.
-`RoleHost` draws the holder of a role inside `KernelRuntime`; the site places it:
+`RoleHost` draws the holder of a role (with its own error boundary); the site places it:
 
-| Role          | Where the site shows it                              | Props       |
-| ------------- | ---------------------------------------------------- | ----------- |
-| `home`        | route `/miniapps` (`framework/HomeScreen.tsx`)       | none        |
-| `homeWidgets` | the Home page (`features/home/HomePage.tsx`)         | none        |
-| `appWindow`   | route `/miniapps/:appId` (`framework/AppWindow.tsx`) | `{ appId }` |
+| Role                   | Where the site shows it                                       | Props       |
+| ---------------------- | ------------------------------------------------------------- | ----------- |
+| `home`                 | route `/miniapps` (`framework/HomeScreen.tsx`)                | none        |
+| `homeWidgets`          | the Home page (`features/home/HomePage.tsx`)                  | none        |
+| `appWindow`            | route `/miniapps/:appId` (`framework/AppWindow.tsx`)          | `{ appId }` |
+| `permissionController` | once in the signed-in shell (`components/shell/AppShell.tsx`) | none        |
 
 Exactly one kernel app holds each role; two holders throw when the site loads
 (`holderOf` in `framework/registry.ts`). A role with no holder draws nothing.
@@ -99,17 +101,18 @@ Exactly one kernel app holds each role; two holders throw when the site loads
 site's own code as is: the miniapps state and its hooks (`useMiniappState`, `useSetInstall`,
 `useSetLayout`, `enabledApps`), the rules (`access.ts`: `may`, `statusOf`...), the screen's model
 (`layout.ts`, `badges.ts`, `launch.ts`, `wallpapers.ts`, `pictureTone.ts`, `iconLooks.ts`),
-running a miniapp (`MiniappRuntime`, `MiniappFrame`, `pathOf`, `miniappById`, `MINIAPPS`), icons
+running a miniapp in its frame (`MiniappHost`, `MiniappFrame`, `pathOf`, `miniappById`,
+`MINIAPPS`), the permission queue (`usePermissionQueue`, `SettingsLayer`, `settingsReady`), icons
 (`MiniappIcon`), and the site's UI and plumbing (`Page`, `PAGE_FRAME`, `Dialog`, `PointMenu`,
-`Loading`, `useToast`, `errorMessage`, `useBackToClose`, `useHoldWork`, `cn`, `Link`,
+`Loading`, `useToast`, `errorMessage`, `useBackToClose`, `useHoldWork`, `cn`, `useNow`, `Link`,
 `useNavigate`, `useParams`).
 
 Miniapps can't import it (lint). Kernel apps never import `client/src` by path, only this.
 
 ## Threat model
 
-Kernel apps run in the site's own page, like miniapps (decision 34): the boundary is the build,
-lint and review of the code in this repository, not a sandbox. A kernel app is as trusted as the
+Kernel apps run in the site's own page, unlike miniapps (which run in sandboxed frames, decision
+51): the boundary is the build, lint and review of the code in this repository, not a sandbox. A kernel app is as trusted as the
 site itself, which is why there are only a few, each drawing a part of the framework. The server
 trusts a kernel id as a caller because only the owner's own signed-in browser calls the API, and
 everything a kernel app can reach is already the owner's.
@@ -124,7 +127,8 @@ Recipes with checklists: [RECIPES.md](RECIPES.md). In short:
 - **A new role:** add it to `KernelRoles` (with its props), give it to one kernel app, and place a
   `RoleHost role="..."` where the site shows it. Document it in the roles table.
 - **A new kernel app** (only for a part of the framework's own interface, and only with the
-  owner's agreement): add its id to `KERNEL_APP_IDS` (client) and `KERNEL_APPS` (server)
-  together, create `client/kernel/<id>/index.ts` with `defineKernelApp`, give it its roles, add
+  owner's agreement): add its id to `shared/kernelApps.json` (the one list: the server's
+  `KERNEL_APPS` and the client's `KERNEL_APP_IDS` both read it; the site refuses to load if a
+  listed id has no folder), create `client/kernel/<id>/index.ts` with `defineKernelApp`, give it its roles, add
   tests in `server/test/kernelApps.test.ts`, and update this file and decision 49.
 - **Never** make an owner's feature a kernel app to skip Review or permissions: that is a miniapp.

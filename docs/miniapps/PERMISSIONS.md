@@ -91,16 +91,19 @@ When the owner is asked, from the app's manifest:
 | anything else above normal | on the same page, when it is first opened                | the app runs without it           |
 | `askWhenUsed: [...]`       | when a feature first uses it                             | the feature says it isn't allowed |
 
-- At launch (`MiniappRuntime`, `launchAsk`): whenever a required one isn't allowed or another
+- At launch (`FrameHost`, `launchAsk`, before the frame is made): whenever a required one isn't allowed or another
   launch one has no answer. Closing with a required one still off goes back to the screen.
 - When used: every toolkit hook that needs a permission review granted but the owner hasn't
   allowed asks by itself, once per opening of the app (`autoAsk`), even after an earlier no;
   `useAskPermission()(p | p[])` asks from a tap every time. `useDocuments().pick()` opens the
   picker.
-- Two requests at once wait in line; the same request twice gets one page.
+- Every request goes to the permission controller (`client/kernel/permission-controller/`, the
+  queue in `framework/requests.ts`), which shows Settings on top for one at a time. Two requests
+  at once wait in line; the same request twice gets one page. The app's frame asks; the site
+  decides whether it may ask at all (`askable` in `FrameHost.tsx`); only Settings answers.
 - Answers can be changed any time in Settings' App info (switches, the documents picker). The
   Store page only shows them, with "Manage in Settings".
-- A widget of an app with questions left shows "Open <name> to finish setting it up" (`Runtime`).
+- A widget of an app with questions left shows "Open <name> to finish setting it up" (`FrameHost`).
 - System apps hold what review granted, unasked (they come with the site, as a phone's own apps
   do); trial runs in Review use the reviewer's ticks.
 

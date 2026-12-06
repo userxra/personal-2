@@ -1,35 +1,26 @@
-import { useQueries } from '@tanstack/react-query';
 import { may } from './access';
 import { useMiniappState } from './api';
-import { appDataQuery } from './sdk/data';
-import { useNow } from './sdk/dates';
-import type { MiniappDefinition } from './sdk/types';
+import { useLive, type Badge } from './frame/live';
+import type { AppManifest } from './registry';
 
-export type Badge = number | true;
+export type { Badge };
 
 /**
  * Badges of the given apps, by id (apps without one, or with nothing to show, are left out).
- * Reads each app's data through the same cache the app itself uses. Only apps granted
+ * Worked out by each app's own code in its hidden frame (`frame/live.tsx`). Only apps granted
  * `app.badge` (and `app.storage`, the data it is worked out from) get one.
  */
-export function useBadges(apps: MiniappDefinition[]): Record<string, Badge> {
+export function useBadges(apps: AppManifest[]): Record<string, Badge> {
   const state = useMiniappState().data;
   const withBadge = apps.filter(
     (a) => a.badge && may(a, state, 'app.badge') && may(a, state, 'app.storage'),
   );
-  const now = useNow();
-  const results = useQueries({ queries: withBadge.map((a) => appDataQuery(a)) });
+  const lives = useLive(withBadge.map((a) => a.id));
   const out: Record<string, Badge> = {};
-  withBadge.forEach((a, i) => {
-    const r = results[i];
-    if (!r?.isSuccess) return;
-    try {
-      const v = a.badge!(r.data.data ?? a.initialData, now);
-      if (v === true || (typeof v === 'number' && v > 0)) out[a.id] = v;
-    } catch {
-      // A broken badge never breaks the screen.
-    }
-  });
+  for (const a of withBadge) {
+    const b = lives[a.id]?.badge;
+    if (b !== undefined) out[a.id] = b;
+  }
   return out;
 }
 

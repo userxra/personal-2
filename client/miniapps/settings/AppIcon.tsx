@@ -1,8 +1,7 @@
-import type { CSSProperties } from 'react';
-import type { MiniappIconSpec } from '@miniapp/sdk';
+import type { MiniappIconImage } from '@miniapp/sdk';
 
-/** Another app's icon, small: its colour and glyph on a rounded square. */
-export function AppIcon({ icon, size = 32 }: { icon: MiniappIconSpec | null; size?: number }) {
+/** Another app's icon, small: its colour and picture on a rounded square. */
+export function AppIcon({ icon, size = 32 }: { icon: MiniappIconImage | null; size?: number }) {
   if (!icon)
     return (
       <span
@@ -11,7 +10,6 @@ export function AppIcon({ icon, size = 32 }: { icon: MiniappIconSpec | null; siz
         style={{ width: size, height: size }}
       />
     );
-  const Glyph = icon.glyph;
   const background = icon.gradient
     ? `linear-gradient(135deg, ${icon.gradient[0]}, ${icon.gradient[1]})`
     : icon.background;
@@ -19,17 +17,9 @@ export function AppIcon({ icon, size = 32 }: { icon: MiniappIconSpec | null; siz
     <span
       aria-hidden
       className="inline-flex shrink-0 items-center justify-center overflow-hidden rounded-[8px]"
-      style={
-        {
-          width: size,
-          height: size,
-          background,
-          color: icon.color ?? '#ffffff',
-          '--icon-bg': icon.background,
-        } as CSSProperties
-      }
+      style={{ width: size, height: size, background }}
     >
-      <Glyph className={icon.fill ? 'h-full w-full' : 'h-[62%] w-[62%]'} strokeWidth={2.25} />
+      <img alt="" src={icon.image} className={icon.fill ? 'h-full w-full' : 'h-[62%] w-[62%]'} />
     </span>
   );
 }

@@ -2,8 +2,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import type { MiniappData } from '../../../../../shared/types';
-import { ApiError, apiFetch } from '../../../lib/apiFetch';
-import { readJSON, removeKey, writeJSON } from '../../../lib/storage';
+import { ApiError, apiFetch } from './frame/net';
+import { clearPending, readPending, writePending } from './frame/pending';
 import { deny, useMiniapp } from './context';
 import type { MiniappDefinition } from './types';
 
@@ -13,7 +13,6 @@ import type { MiniappDefinition } from './types';
  * overwrite a newer save from another device: the changes are re-applied on top of it.
  */
 const keyOf = (id: string) => ['miniapps', 'data', id] as const;
-const pendingKey = (id: string) => `miniapp:pending:${id}`;
 
 type Updater = (prev: unknown) => unknown;
 
@@ -94,21 +93,21 @@ async function flush(qc: QueryClient, def: MiniappDefinition): Promise<void> {
     schedule(qc, def, 8000);
   } finally {
     e.inFlight = false;
-    if (e.pending.length) writeJSON(pendingKey(def.id), qc.getQueryData(key));
-    else removeKey(pendingKey(def.id));
+    if (e.pending.length) writePending(qc.getQueryData(key));
+    else clearPending();
     setSaving(e, e.pending.length > 0);
   }
 }
 
 /**
- * After a reload: changes this device made but never saved come back from local storage and
- * are saved now (merged with newer data from another device, if the app knows how).
+ * After a reload: changes this device made but never saved come back (the site keeps them for
+ * the app) and are saved now (merged with newer data from another device, if the app knows how).
  */
 function restorePending(qc: QueryClient, def: MiniappDefinition) {
   const e = engineOf(def.id);
   if (e.restored) return;
   e.restored = true;
-  const local = readJSON<MiniappData>(pendingKey(def.id));
+  const local = readPending<MiniappData>();
   if (!local) return;
   const server = qc.getQueryData<MiniappData>(keyOf(def.id));
   const mine = local.data;
@@ -208,7 +207,7 @@ export function useAppData<T>(): AppData<T> {
         rev: d?.rev ?? 0,
         updatedAt: d?.updatedAt ?? null,
       }));
-      writeJSON(pendingKey(def.id), qc.getQueryData(keyOf(def.id)));
+      writePending(qc.getQueryData(keyOf(def.id)));
       setSaving(eng, true);
       schedule(qc, def);
     },

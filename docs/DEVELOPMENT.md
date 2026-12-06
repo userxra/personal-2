@@ -49,6 +49,7 @@ Secrets (JWT secrets, service account key) live only in `server/.env`, the key f
 - Storage allowances: tests lower `STORAGE_QUOTAS` (and miniapps' `LIMITS`) themselves and put them back (`server/test/storage.test.ts`, `miniappFiles.test.ts`). The per-user usage cache is cleared before every test in `setup.ts`.
 - A QA server on the fakes is a throwaway vitest file (not committed) that seeds data through the API, publishes apps with `publishForTest` (set `system: true` on the catalog entry for Storage and Settings) and calls `app.listen(4100)`; run Vite with a config that proxies `/api` to it on port 5273. A dev build keeps its query cache across reloads with the same commit, so after changing an API's response shape, clear the site data in the test browser.
 - Miniapps need a review decision before they run: on an empty data set (fakes, a new Firebase project) nothing is in the Store until an admin publishes it in Store → Review. Server tests publish apps with `publishForTest` (`memory3.ts`).
+- Miniapps' frame scripts are built by `client/build/miniappFrames.ts` (esbuild, a client dev dependency): in development on first request, and an open frame reloads after its code changes; in `npm run build` as hashed files in `dist/miniapp-frames/`. A frame can't reach the network, so check an app in the browser, not by calling the API from it.
 - In the dev server, open a miniapp by navigating inside the app: loading `/miniapps/<id>` by address returns the app's source file (Vite serves `client/miniapps/` at that path).
 
 ## Deploy

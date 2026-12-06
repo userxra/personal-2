@@ -80,9 +80,10 @@ export default tseslint.config(
       ...sandboxed('Miniapps use the toolkit (@miniapp/sdk)'),
     },
   },
-  // Kernel apps (client/kernel/, docs/miniapps/KERNEL.md) are part of the framework: they may
-  // also import the framework's toolkit (@miniapp/kernel) and react-dom, and nothing else of the
-  // site. They reach data through those toolkits too, never directly.
+  // Kernel apps (client/kernel/, docs/miniapps/KERNEL.md) are part of the framework and run in
+  // the site's page: they import the framework's toolkit (@miniapp/kernel) and react-dom, and
+  // nothing else of the site. They reach data through it too, never directly. (The miniapp
+  // toolkit, @miniapp/sdk, runs only inside miniapps' frames.)
   {
     files: ['kernel/**/*.{ts,tsx}'],
     rules: {
@@ -91,15 +92,14 @@ export default tseslint.config(
         {
           patterns: [
             {
-              regex:
-                '^(?!(react(/.*)?|react-dom|lucide-react|@miniapp/sdk|@miniapp/kernel|\\./[^.].*)$)',
+              regex: '^(?!(react(/.*)?|react-dom|lucide-react|@miniapp/kernel|\\./[^.].*)$)',
               message:
-                'A kernel app may import only react, react-dom, lucide-react, @miniapp/sdk, @miniapp/kernel and its own files.',
+                'A kernel app may import only react, react-dom, lucide-react, @miniapp/kernel and its own files.',
             },
           ],
         },
       ],
-      ...sandboxed('Kernel apps use the toolkits (@miniapp/kernel, @miniapp/sdk)'),
+      ...sandboxed('Kernel apps use the framework toolkit (@miniapp/kernel)'),
     },
   },
   // …and the site never imports a miniapp's code (the registry finds them by itself).
@@ -118,6 +118,33 @@ export default tseslint.config(
           ],
         },
       ],
+    },
+  },
+  // The miniapp toolkit runs only inside apps' sandboxed frames (docs/miniapps/PLATFORM.md): it
+  // reaches the site through its bridge (sdk/frame/), never the site's network, storage, toasts
+  // or router, nor the host's own modules.
+  {
+    files: ['src/features/miniapp-host/sdk/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['**/miniapps', '**/miniapps/**', '**/kernel', '**/kernel/**'],
+              message:
+                'The site does not import miniapps or kernel apps; the registries discover them.',
+            },
+            {
+              regex:
+                '(/lib/(apiFetch|storage|backClose)|/context/ToastContext|^react-router(-dom)?$|^@tanstack/query-|^\\.\\./(frame|framework|registry|access|api|Runtime|SettingsLayer|place)(/|$))',
+              message:
+                'The toolkit runs in a frame: use its bridge (sdk/frame/), not the site’s plumbing.',
+            },
+          ],
+        },
+      ],
+      ...sandboxed('The toolkit goes through its bridge (sdk/frame/)'),
     },
   },
 );

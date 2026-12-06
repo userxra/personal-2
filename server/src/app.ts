@@ -4,6 +4,7 @@ import express from 'express';
 import helmet from 'helmet';
 import { env } from './config/env.js';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler.js';
+import { refuseOpaqueOrigins } from './middleware/originGuard.js';
 import { createLimiter } from './middleware/rateLimit.js';
 import { requestLogger } from './middleware/requestLogger.js';
 import { apiRoutes } from './routes/index.js';
@@ -15,6 +16,7 @@ export function createApp() {
   app.set('trust proxy', 1); // Render terminates TLS; needed for correct client IPs and secure cookies
 
   app.use(requestLogger);
+  app.use(refuseOpaqueOrigins);
   app.use(helmet());
   app.use(
     cors({
