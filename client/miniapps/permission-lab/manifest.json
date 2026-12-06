@@ -1,14 +1,14 @@
 {
   "id": "permission-lab",
   "name": "Permission Lab",
-  "description": "A test bench for the permission system: it asks for every permission, so you can see how each request looks and what each one allows.",
+  "description": "A test bench for the permission system: it asks for every permission a miniapp may ask for, so you can see how each request looks and what each one allows.",
   "about": [
     "Every permission in one list, with whether it is allowed now.",
     "Ask: Settings opens on that one permission, as when a feature needs it.",
     "Try: uses it the way an app would, and shows what came back. Nothing is changed or deleted.",
-    "The most dangerous ones too: kernel access and reading all your files."
+    "Special access too: reading all your files, with its warning. (Kernel permissions are only for system apps, so it can’t ask for them.)"
   ],
-  "version": "1.1.0",
+  "version": "1.2.0",
   "category": "tools",
   "author": "Notebook",
   "permissions": {
@@ -22,21 +22,10 @@
     "system.apps": "Counts your miniapps.",
     "system.usage.miniapps": "Adds up your time in miniapps today.",
     "system.storage": "Shows how much space miniapps take.",
-    "system.wallpaper": "Shows which wallpaper is set. It never changes it.",
-    "kernel.apps": "Shows that it could add and remove other apps. It never does so.",
-    "kernel.appData": "Reads the size of another app’s saved data. It never changes it.",
-    "kernel.permissions": "Shows that it could change other apps’ permissions. It never does so."
+    "system.wallpaper": "Shows which wallpaper is set. It never changes it."
   },
   "required": ["account.profile"],
-  "askWhenUsed": [
-    "app.files",
-    "documents.read",
-    "documents.all",
-    "system.wallpaper",
-    "kernel.apps",
-    "kernel.appData",
-    "kernel.permissions"
-  ],
+  "askWhenUsed": ["app.files", "documents.read", "documents.all", "system.wallpaper"],
   "hosts": ["example.com"],
   "icon": {
     "background": "#7a4fc4",

@@ -7,7 +7,13 @@ import type {
 } from '../../../shared/types.js';
 import * as catalogRepo from '../data/miniappCatalogRepo.js';
 import { AppError, badRequest, notFound } from '../lib/errors.js';
-import { grantable, isMiniappPermission, miniappMay } from '../permissions.js';
+import {
+  grantable,
+  isKernelPermission,
+  isMiniappPermission,
+  mayRequest,
+  miniappMay,
+} from '../permissions.js';
 import { notifyChange, type Ctx } from './context.js';
 
 /**
@@ -85,6 +91,11 @@ export async function decide(
   const granted = input.action === 'publish' ? [...new Set(input.granted)] : [];
   if (!grantable(requested, granted))
     throw badRequest('Only permissions the app asks for can be granted');
+  // Kernel permissions are system apps' only: a miniapp asking for one can't be published at all.
+  if (input.action === 'publish' && !mayRequest(requested, !!input.manifest.system))
+    throw badRequest(
+      `Only system apps may ask for kernel permissions (${requested.filter(isKernelPermission).join(', ')})`,
+    );
   if (input.manifest.version.length > 40) throw badRequest('Version too long');
   const { required = [], askWhenUsed = [] } = input.manifest;
   if (![...required, ...askWhenUsed].every((p) => requested.includes(p)))

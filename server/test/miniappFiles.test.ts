@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { LIMITS } from '../src/services/miniappFileService.js';
-import { answerForTest, loggedInAs, signedUpAgent } from './helpers.js';
+import { answerForTest, loggedInAs, signedUpAgent, systemAppForTest } from './helpers.js';
 import { publishForTest } from './memory3.js';
 
 type Agent = Awaited<ReturnType<typeof signedUpAgent>>['agent'];
@@ -183,7 +183,8 @@ describe('system apps and kernel.apps', () => {
   });
 
   it('lets a kernel app add, remove and clear other apps', async () => {
-    publishForTest('admin', ['kernel.apps']);
+    // Kernel permissions are system apps' only.
+    systemAppForTest('admin', ['kernel.apps']);
     publishForTest('album', ['app.files', 'app.storage', 'app.widget']);
     publishForTest('weak', ['system.apps']);
     const { agent } = await signedUpAgent();

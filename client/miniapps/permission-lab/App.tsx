@@ -8,16 +8,13 @@ import {
   useAccountProfile,
   useAppData,
   useAppFiles,
-  useAppManager,
   useAskPermission,
   useDocuments,
   useInternet,
-  useKernel,
   useMiniapp,
   useMiniappList,
   useMiniappUsage,
   usePermissionInfo,
-  usePermissionManager,
   useStorageInfo,
   useToast,
   useWallpaper,
@@ -176,12 +173,6 @@ function Trial({ p }: { p: MiniappPermission }) {
       return <TryDisk />;
     case 'system.wallpaper':
       return <TryWallpaper />;
-    case 'kernel.apps':
-      return <TryManager />;
-    case 'kernel.appData':
-      return <TryKernel />;
-    case 'kernel.permissions':
-      return <TryPermissions />;
     default:
       return <>Nothing to try.</>;
   }
@@ -325,36 +316,6 @@ function TryWallpaper() {
     <Out denied={r.denied} loading={r.isLoading} error={r.error}>
       The wallpaper is {c?.kind === 'template' ? `“${c.id}”` : 'one of your pictures'}, with{' '}
       {r.data?.items.length} pictures kept. It wasn’t changed.
-    </Out>
-  );
-}
-
-function TryManager() {
-  const m = useAppManager();
-  return (
-    <Out denied={m.denied}>Allowed: it could add, remove and clear other apps now. It didn’t.</Out>
-  );
-}
-
-function TryKernel() {
-  const k = useKernel();
-  const { denied, readAppData } = k;
-  const [text, setText] = useState('Reading…');
-  useEffect(() => {
-    if (denied) return;
-    readAppData('teeth').then(
-      (d) => setText(`Another app’s data (Teeth): ${formatBytes(JSON.stringify(d.data).length)}.`),
-      (err: Error) => setText(`Refused: ${err.message}`),
-    );
-  }, [denied, readAppData]);
-  return <Out denied={k.denied}>{text}</Out>;
-}
-
-function TryPermissions() {
-  const m = usePermissionManager();
-  return (
-    <Out denied={m.denied}>
-      Allowed: it could turn other apps’ permissions on and off now. It didn’t.
     </Out>
   );
 }

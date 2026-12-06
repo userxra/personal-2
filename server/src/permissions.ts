@@ -171,7 +171,7 @@ export const MINIAPP_TIERS: Record<
     rank: 1,
     label: 'Sensitive',
     description:
-      'Reads something about you from outside the app, or keeps files in your Documents.',
+      'Reads something about you from outside the app, reads your files, or keeps files in your Documents.',
   },
   system: {
     rank: 2,
@@ -182,7 +182,7 @@ export const MINIAPP_TIERS: Record<
     rank: 3,
     label: 'Kernel',
     description:
-      'Reaches into other apps and changes them, or reads all your files. Total access within miniapps.',
+      'Reaches into other apps and changes them. Only for system apps: no other miniapp can ask for it.',
   },
 };
 
@@ -264,7 +264,7 @@ const PERMISSIONS: Record<MiniappPermission, Omit<MiniappPermissionInfo, 'id'>> 
       'Adds and removes other miniapps from your screen, shows their widgets on Home, and deletes their saved data and files.',
   },
   'documents.all': {
-    tier: 'kernel',
+    tier: 'sensitive',
     special: true,
     label: 'Read all your files',
     description:
@@ -299,12 +299,23 @@ export const MINIAPP_PERMISSIONS: MiniappPermissionInfo[] = (
 export const isMiniappPermission = (v: string): v is MiniappPermission =>
   Object.hasOwn(PERMISSIONS, v);
 
-/** The app was reviewed, is in the Store, and this permission was granted to it. */
+/**
+ * A kernel-tier permission: reserved for system apps (and kernel apps, which hold everything).
+ * No other miniapp may ask for one, be granted one or use one, whatever its catalog entry says.
+ */
+export const isKernelPermission = (permission: MiniappPermission): boolean =>
+  PERMISSIONS[permission]?.tier === 'kernel';
+
+/**
+ * The app was reviewed, is in the Store, and this permission was granted to it; a kernel-tier
+ * one only to a system app. Every server check of a miniapp's permission goes through here.
+ */
 export function miniappMay(
-  entry: Pick<MiniappCatalogEntry, 'status' | 'granted'> | null | undefined,
+  entry: Pick<MiniappCatalogEntry, 'status' | 'granted' | 'system'> | null | undefined,
   permission: MiniappPermission,
 ): boolean {
-  return entry?.status === 'published' && entry.granted.includes(permission);
+  if (entry?.status !== 'published' || !entry.granted.includes(permission)) return false;
+  return !isKernelPermission(permission) || !!entry.system;
 }
 
 /** Each permission's tier, for the client (`MiniappState.tiers`). */
@@ -345,6 +356,10 @@ export function grantable(
 ): granted is MiniappPermission[] {
   return granted.every((p) => isMiniappPermission(p) && requested.includes(p));
 }
+
+/** What a miniapp may ask for at all: kernel-tier permissions only if it is a system app. */
+export const mayRequest = (requested: readonly MiniappPermission[], system: boolean): boolean =>
+  system || !requested.some(isKernelPermission);
 
 /**
  * A host name an app may list for `app.internet`: a public DNS name with a dot (no IP address,

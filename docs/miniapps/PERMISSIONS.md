@@ -10,26 +10,33 @@ Four tiers, decided in `permissions.ts`. Each permission is granted per app in R
 what was granted works. Above the normal tier, the owner must also say yes on their account
 (below).
 
-| Permission              | Tier            | Allows                                                                             | Server check                                      | Toolkit                             |
-| ----------------------- | --------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------- | ----------------------------------- |
-| `app.storage`           | normal          | Its own JSON data                                                                  | `miniappService` data routes                      | `useAppData`                        |
-| `app.widget`            | normal          | A widget on Home and on the screen                                                 | `setInstall` (`onHome`)                           | host draws `Widget` only if granted |
-| `app.badge`             | normal          | A red badge on its icon                                                            | (host only)                                       | `badge()` in the manifest           |
-| `app.liveIcon`          | normal          | An icon that follows its data                                                      | (host only)                                       | `liveIcon()` in the manifest        |
-| `app.fullScreen`        | normal          | No title bar; colouring the status bar                                             | (host only)                                       | `fullScreen`, `useStatusBarColor`   |
-| `app.notify`            | normal          | Short messages (toasts)                                                            | (host only)                                       | `useToast`                          |
-| `app.internet`          | normal          | HTTPS requests to the hosts its manifest lists, approved in Review, via the server | gateway `internet` (hosts from the catalog)       | `useInternet`                       |
-| `app.files`             | sensitive       | Files of its own in Documents / AppData / <id>, limited                            | gateway `files`                                   | `useAppFiles`                       |
-| `account.profile`       | sensitive       | The owner's display name and since when                                            | gateway `profile`                                 | `useAccountProfile`                 |
-| `documents.read`        | sensitive       | Only the folders and files the owner picked for it, read only                      | gateway `documents`                               | `useDocuments` (`pick`, `list`)     |
-| `system.apps`           | system          | Which miniapps exist, their status and grants                                      | gateway `apps`                                    | `useMiniappList`                    |
-| `system.usage.miniapps` | system          | Time in the miniapps area, by app and part                                         | gateway `usage/miniapps`                          | `useMiniappUsage`                   |
-| `system.storage`        | system          | What miniapps keep: each app's data and files, the limits                          | gateway `storage`                                 | `useStorageInfo`                    |
-| `system.wallpaper`      | system          | Set the screen's wallpaper; keep up to 15 pictures for it                          | gateway `wallpaper`                               | `useWallpaper`                      |
-| `kernel.appData`        | kernel          | Read and replace any app's data                                                    | gateway `data/:otherId`                           | `useKernel`                         |
-| `kernel.apps`           | kernel          | Other apps on the screen or off, their widget on Home; delete their data and files | gateway `apps/:otherId`                           | `useAppManager`                     |
-| `kernel.permissions`    | kernel          | Other apps' answers (consent) and what each may read                               | gateway `apps/:otherId/permissions`, `/documents` | `usePermissionManager`              |
-| `documents.all`         | kernel, special | Every own Documents file, read only (never managed ones, never the vault)          | gateway `documents`                               | `useDocuments`                      |
+**The kernel tier is for system apps only** (decision 56). A miniapp that isn't a system app
+can't ask for a kernel permission at all: the site refuses its manifest when it loads
+(`registry.ts`), Review can't publish it (`mayRequest`), and should a catalog entry say
+otherwise anyway, every check ignores it (`miniappMay`: the gateway, consent, a trial run). The
+kernel permissions are exactly the `kernel.*` ones; a server test keeps it so. Kernel apps hold
+every permission without review (`kernelAppMay`).
+
+| Permission              | Tier               | Allows                                                                             | Server check                                      | Toolkit                             |
+| ----------------------- | ------------------ | ---------------------------------------------------------------------------------- | ------------------------------------------------- | ----------------------------------- |
+| `app.storage`           | normal             | Its own JSON data                                                                  | `miniappService` data routes                      | `useAppData`                        |
+| `app.widget`            | normal             | A widget on Home and on the screen                                                 | `setInstall` (`onHome`)                           | host draws `Widget` only if granted |
+| `app.badge`             | normal             | A red badge on its icon                                                            | (host only)                                       | `badge()` in the manifest           |
+| `app.liveIcon`          | normal             | An icon that follows its data                                                      | (host only)                                       | `liveIcon()` in the manifest        |
+| `app.fullScreen`        | normal             | No title bar; colouring the status bar                                             | (host only)                                       | `fullScreen`, `useStatusBarColor`   |
+| `app.notify`            | normal             | Short messages (toasts)                                                            | (host only)                                       | `useToast`                          |
+| `app.internet`          | normal             | HTTPS requests to the hosts its manifest lists, approved in Review, via the server | gateway `internet` (hosts from the catalog)       | `useInternet`                       |
+| `app.files`             | sensitive          | Files of its own in Documents / AppData / <id>, limited                            | gateway `files`                                   | `useAppFiles`                       |
+| `account.profile`       | sensitive          | The owner's display name and since when                                            | gateway `profile`                                 | `useAccountProfile`                 |
+| `documents.read`        | sensitive          | Only the folders and files the owner picked for it, read only                      | gateway `documents`                               | `useDocuments` (`pick`, `list`)     |
+| `system.apps`           | system             | Which miniapps exist, their status and grants                                      | gateway `apps`                                    | `useMiniappList`                    |
+| `system.usage.miniapps` | system             | Time in the miniapps area, by app and part                                         | gateway `usage/miniapps`                          | `useMiniappUsage`                   |
+| `system.storage`        | system             | What miniapps keep: each app's data and files, the limits                          | gateway `storage`                                 | `useStorageInfo`                    |
+| `system.wallpaper`      | system             | Set the screen's wallpaper; keep up to 15 pictures for it                          | gateway `wallpaper`                               | `useWallpaper`                      |
+| `kernel.appData`        | kernel             | Read and replace any app's data                                                    | gateway `data/:otherId`                           | `useKernel`                         |
+| `kernel.apps`           | kernel             | Other apps on the screen or off, their widget on Home; delete their data and files | gateway `apps/:otherId`                           | `useAppManager`                     |
+| `kernel.permissions`    | kernel             | Other apps' answers (consent) and what each may read                               | gateway `apps/:otherId/permissions`, `/documents` | `usePermissionManager`              |
+| `documents.all`         | sensitive, special | Every own Documents file, read only (never managed ones, never the vault)          | gateway `documents`                               | `useDocuments`                      |
 
 "Host only" permissions decide what the host draws; they hold nothing on the server.
 
@@ -69,7 +76,7 @@ default:
   `documents.read`, a no or taking the app off the screen forgets the picks. The app's top level
   is what was picked; the path stops at the picked folder; anything else answers 404 like a
   missing id (`documentAccess` in `miniappGatewayService`).
-- `documents.all` (kernel tier, `special`) reads every own file. Settings shows a warning with
+- `documents.all` (sensitive tier, `special`) reads every own file. Settings shows a warning with
   what it can do, and Allow is enabled only after a 10-second wait (`SpecialDialog`).
 - Both are read only and never reach managed folders (entries, miniapps) or anything inside
   them, nor the vault. A reviewer's trial run reads nothing picked.

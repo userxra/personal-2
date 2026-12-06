@@ -65,6 +65,10 @@ function check(m: MiniappManifest, folder: string): void {
   if (!m.permissions || typeof m.permissions !== 'object') fail('"permissions" is missing');
   if (!('initialData' in m)) fail('"initialData" is missing (null for none)');
   const asked = Object.keys(m.permissions);
+  // Kernel permissions are system apps' only: a miniapp can't even ask for one.
+  const kernel = asked.filter((p) => p.startsWith('kernel.'));
+  if (kernel.length && !m.system)
+    fail(`only system apps may ask for kernel permissions (${kernel.join(', ')})`);
   const listed: MiniappPermission[] = [...(m.required ?? []), ...(m.askWhenUsed ?? [])];
   if (!listed.every((p) => asked.includes(p)))
     fail('"required" and "askWhenUsed" must be in "permissions"');

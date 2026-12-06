@@ -55,11 +55,14 @@ The miniapps area is modelled on Android. From the bottom up:
 5. Kernel apps import only `react`, `react-dom`, `lucide-react`, `@miniapp/sdk`,
    `@miniapp/kernel` and their own files; miniapps only `react`, `lucide-react`, `@miniapp/sdk`
    and their own files; `client/src` imports neither (lint enforces all three).
-6. The ids `review`, `launcher` and `system-ui` are never miniapps (`isReservedAppId` on the
+6. **Kernel permissions are system apps' only.** A miniapp that isn't a system app can't ask
+   for `kernel.*` at all (the manifest is refused at load, Review won't publish it, and
+   `miniappMay` ignores such a grant everywhere on the server). Decision 56.
+7. The ids `review`, `launcher` and `system-ui` are never miniapps (`isReservedAppId` on the
    server, `defineMiniapp` and the kernel registry on the client).
-7. Files go through `documentService.uploadDocument`; an app's files live only in its own
+8. Files go through `documentService.uploadDocument`; an app's files live only in its own
    managed folder, Documents › AppData › <app id>.
-8. Docs change in the same change as the code: the permission table, the API list, the
+9. Docs change in the same change as the code: the permission table, the API list, the
    toolkit tables, decisions.
 
 ## Where the code is
