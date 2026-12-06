@@ -124,9 +124,12 @@ function MenuItems({ items, onPick }: { items: MenuItem[]; onPick: () => void })
   ));
 }
 
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 /**
  * The same menu, opened at a point (right-click or long-press) and kept inside the viewport.
- * Closes on a click elsewhere, Escape, scrolling or resizing.
+ * Closes on a click elsewhere, Escape, scrolling or resizing. It grows out of the point it was
+ * opened at and fades away when it closes.
  */
 export function PointMenu({
   at,
@@ -140,28 +143,82 @@ export function PointMenu({
   onClose: () => void;
 }) {
   const listRef = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; origin: string } | null>(null);
+  /** What is drawn: the menu stays a moment after closing, to fade away. */
+  const [shown, setShown] = useState(at);
+  // While it fades away, it keeps the items it had.
+  const kept = useRef(items);
+  if (at) kept.current = items;
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
+  if (at && shown !== at) setShown(at);
+
   useLayoutEffect(() => {
     const el = listRef.current;
-    if (!at || !el) return setPos(null);
+    if (!at || !el) return;
     const { width, height } = el.getBoundingClientRect();
     const pad = 8;
-    setPos({
-      left: Math.max(pad, Math.min(at.x, window.innerWidth - width - pad)),
-      top: Math.max(pad, at.y + height + pad > window.innerHeight ? at.y - height : at.y),
-    });
+    const left = Math.max(pad, Math.min(at.x, window.innerWidth - width - pad));
+    const above = at.y + height + pad > window.innerHeight;
+    const top = Math.max(pad, above ? at.y - height : at.y);
+    const origin = `${Math.max(0, Math.min(width, at.x - left))}px ${above ? '100%' : '0'}`;
+    setPos({ left, top, origin });
+    if (!reducedMotion())
+      el.animate(
+        [
+          { opacity: 0, transform: 'scale(0.86)' },
+          { opacity: 1, transform: 'none' },
+        ],
+        { duration: 190, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1)' },
+      );
   }, [at]);
+
+  // Closed: fade away, then go.
+  useEffect(() => {
+    if (at || !shown) return;
+    const el = listRef.current;
+    if (!el || reducedMotion()) return setShown(null);
+    const a = el.animate(
+      [
+        { opacity: 1, transform: 'none' },
+        { opacity: 0, transform: 'scale(0.94)' },
+      ],
+      { duration: 120, easing: 'ease-in', fill: 'forwards' },
+    );
+    let gone = false;
+    const done = () => {
+      if (gone) return;
+      gone = true;
+      setShown(null);
+      setPos(null);
+    };
+    a.onfinish = done;
+    const t = setTimeout(done, 300);
+    return () => {
+      clearTimeout(t);
+      // Opened again meanwhile: it is shown whole.
+      a.cancel();
+    };
+  }, [at, shown]);
 
   useEffect(() => {
     if (!at) return;
     const previous = document.activeElement as HTMLElement | null;
-    listRef.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus();
+    listRef.current?.querySelector<HTMLButtonElement>('button:not([disabled])')?.focus({
+      preventScroll: true,
+    });
     const close = () => onCloseRef.current();
     const onPointer = (e: PointerEvent) => {
-      if (!listRef.current?.contains(e.target as Node)) close();
+      if (listRef.current?.contains(e.target as Node)) return;
+      // A tap elsewhere only closes the menu, as on a phone: it doesn't also open what it hit.
+      const swallow = (c: MouseEvent) => {
+        c.preventDefault();
+        c.stopPropagation();
+      };
+      window.addEventListener('click', swallow, { capture: true, once: true });
+      setTimeout(() => window.removeEventListener('click', swallow, { capture: true }), 600);
+      close();
     };
     document.addEventListener('pointerdown', onPointer);
     window.addEventListener('scroll', close, true);
@@ -174,7 +231,7 @@ export function PointMenu({
     };
   }, [at]);
 
-  if (!at) return null;
+  if (!shown) return null;
   return createPortal(
     <div
       ref={listRef}
@@ -182,10 +239,15 @@ export function PointMenu({
       aria-label={label}
       onKeyDown={menuKeys(listRef, onClose, onClose)}
       onContextMenu={(e) => e.preventDefault()}
-      style={pos ?? { left: at.x, top: at.y, visibility: 'hidden' }}
-      className={cn(MENU_PANEL, 'fixed')}
+      style={
+        pos
+          ? { left: pos.left, top: pos.top, transformOrigin: pos.origin }
+          : { left: shown.x, top: shown.y, visibility: 'hidden' }
+      }
+      // Above folders, Settings on top and dialogs.
+      className={cn(MENU_PANEL.replace('z-40', 'z-[55]'), 'fixed', !at && 'pointer-events-none')}
     >
-      <MenuItems items={items} onPick={onClose} />
+      <MenuItems items={kept.current} onPick={onClose} />
     </div>,
     document.body,
   );

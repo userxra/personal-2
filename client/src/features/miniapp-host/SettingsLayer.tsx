@@ -1,9 +1,11 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { MiniappState } from '../../../../shared/types';
 import { useBackToClose } from '../../lib/backClose';
 import { miniappById } from './registry';
 import { FrameHost } from './frame/FrameHost';
+
+const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** The system app that answers for the owner, as a phone's Settings does. */
 export const SETTINGS_APP = 'settings';
@@ -31,7 +33,44 @@ export function settingsReady(state: MiniappState | undefined): boolean {
  */
 export function SettingsLayer({ opened, onClose }: { opened: string; onClose: () => void }) {
   const def = miniappById(SETTINGS_APP);
-  useBackToClose(true, onClose);
+  const layer = useRef<HTMLDivElement>(null);
+  const closing = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  /** Closing slides it back down, then it goes (and the request is settled). */
+  const close = useCallback(() => {
+    if (closing.current) return;
+    closing.current = true;
+    const el = layer.current;
+    if (!el || reduced()) return onCloseRef.current();
+    const a = el.animate(
+      [
+        { opacity: 1, translate: '0 0' },
+        { opacity: 0, translate: '0 2.5rem' },
+      ],
+      { duration: 200, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' },
+    );
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      onCloseRef.current();
+    };
+    a.onfinish = finish;
+    setTimeout(finish, 400);
+  }, []);
+  useBackToClose(true, close);
+  // Opening: it rises into place over the app.
+  useLayoutEffect(() => {
+    if (reduced()) return;
+    layer.current?.animate(
+      [
+        { opacity: 0, translate: '0 3rem' },
+        { opacity: 1, translate: '0 0' },
+      ],
+      { duration: 300, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1)' },
+    );
+  }, []);
   useEffect(() => {
     const before = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
@@ -44,6 +83,7 @@ export function SettingsLayer({ opened, onClose }: { opened: string; onClose: ()
     // Above the site's navigation, under dialogs and toasts. Settings runs in its own frame,
     // filling the screen; its page is centred in it (no site navigation beside it).
     <div
+      ref={layer}
       role="dialog"
       aria-modal="true"
       aria-label="Settings"
@@ -54,7 +94,7 @@ export function SettingsLayer({ opened, onClose }: { opened: string; onClose: ()
         place="app"
         layout="layer"
         opened={opened}
-        onClose={onClose}
+        onClose={close}
         className="h-full"
       />
     </div>,

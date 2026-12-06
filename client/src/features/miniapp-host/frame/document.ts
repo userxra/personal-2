@@ -43,6 +43,8 @@ export const onFramesChanged = (fn: () => void) => {
 if (import.meta.hot)
   import.meta.hot.on('miniapp-frames:update', () => {
     scripts.clear();
+    docs.clear();
+    built.clear();
     reloads.forEach((fn) => fn());
   });
 
@@ -113,8 +115,31 @@ const inline = (js: string) => js.replace(/<\/script/gi, '<\\/script').replace(/
 /** Whether this build has code for the app (a frame can be made for it). */
 export const hasFrameCode = (appId: string) => !!frames.apps[appId];
 
-/** The whole document for an app's frame. */
-export async function frameDocument(appId: string): Promise<string> {
+/** Documents already put together (one per app: they never change within a build). */
+const docs = new Map<string, Promise<string>>();
+const built = new Map<string, string>();
+
+/** The app's document if it is ready now (a frame then starts without waiting a moment). */
+export const readyDocument = (appId: string) => built.get(appId) ?? null;
+
+/**
+ * The whole document for an app's frame, put together once. Calling it early (an icon pressed)
+ * gets it ready before the frame needs it.
+ */
+export function frameDocument(appId: string): Promise<string> {
+  let p = docs.get(appId);
+  if (!p) {
+    p = buildDocument(appId).then((d) => {
+      built.set(appId, d);
+      return d;
+    });
+    p.catch(() => docs.delete(appId));
+    docs.set(appId, p);
+  }
+  return p;
+}
+
+async function buildDocument(appId: string): Promise<string> {
   const url = frames.apps[appId];
   if (!url) throw new Error(`No code for "${appId}" in this build`);
   const [style, runtime, code] = await Promise.all([

@@ -18,7 +18,7 @@ import type { AppManifest } from '../registry';
 import { settingsReady } from '../SettingsLayer';
 import { MARK, type BridgeError, type Message } from '../sdk/frame/bridge';
 import type { FrameInit, FrameInsets, FrameLayout } from '../sdk/frame/protocol';
-import { frameDocument, onFramesChanged } from './document';
+import { frameDocument, onFramesChanged, readyDocument } from './document';
 import { setLive } from './live';
 import { fileRouteOf, OPENED, pathOf, routeOf, SUMMARIES } from './routes';
 
@@ -31,14 +31,70 @@ import { fileRouteOf, OPENED, pathOf, routeOf, SUMMARIES } from './routes';
  * permission again.
  */
 
-/** Every frame on the page, to tell them all when something changed. */
-const everyFrame = new Set<(name: string, value?: unknown) => void>();
+type Emit = (name: string, value?: unknown) => void;
+/** Every frame on the page (with its app's id), to tell them all when something changed. */
+const everyFrame = new Map<Emit, string>();
 let broadcastTimer: ReturnType<typeof setTimeout> | undefined;
 /** Tells every frame to read its data again (after a change made anywhere). */
 function invalidateFrames() {
+  answers.clear();
   clearTimeout(broadcastTimer);
-  broadcastTimer = setTimeout(() => everyFrame.forEach((post) => post('invalidate')), 120);
+  broadcastTimer = setTimeout(() => everyFrame.forEach((_, post) => post('invalidate')), 120);
 }
+
+/**
+ * The last answer to each read a frame made (only in this page's memory). A frame that starts
+ * again (the screen opened once more, a widget, a badge) gets it at once instead of waiting for
+ * the network; the read is made again behind it, and if the answer changed, that app's frames
+ * read again. Any change made anywhere forgets every answer (`invalidateFrames`), so a frame
+ * never sees what was there before its own change.
+ */
+const answers = new Map<string, { value: unknown; at: number }>();
+const reading = new Map<string, Promise<unknown>>();
+/** An answer this recent isn't read again behind a frame. */
+const FRESH_MS = 3000;
+const MAX_ANSWERS = 200;
+
+function readFresh(key: string, appId: string, read: () => Promise<unknown>): Promise<unknown> {
+  let p = reading.get(key);
+  if (p) return p;
+  const before = answers.get(key);
+  p = read().then(
+    (value) => {
+      reading.delete(key);
+      // Forgotten meanwhile (a change was made): this answer may predate it.
+      if (before && answers.get(key) !== before) return value;
+      if (answers.size >= MAX_ANSWERS) answers.delete(answers.keys().next().value!);
+      answers.set(key, { value, at: Date.now() });
+      if (before && JSON.stringify(before.value) !== JSON.stringify(value))
+        everyFrame.forEach((id, post) => id === appId && post('invalidate'));
+      return value;
+    },
+    (err: unknown) => {
+      reading.delete(key);
+      throw err;
+    },
+  );
+  reading.set(key, p);
+  return p;
+}
+
+/** Remembered widget heights, so a widget opens at its size instead of growing from nothing. */
+const HEIGHTS_KEY = 'miniapp:widget-heights';
+const heights: Record<string, number> = readJSON<Record<string, number>>(HEIGHTS_KEY) ?? {};
+function rememberHeight(appId: string, h: number) {
+  if (heights[appId] === h) return;
+  heights[appId] = h;
+  writeJSON(HEIGHTS_KEY, heights);
+}
+
+/** Apps whose screen is on show; the opening animation waits for it (`launch.ts`). */
+const SHOWN_EVENT = 'miniapp:shown';
+export const onAppShown = (appId: string, fn: () => void) => {
+  const listener = (e: Event) => (e as CustomEvent<string>).detail === appId && fn();
+  window.addEventListener(SHOWN_EVENT, listener);
+  return () => window.removeEventListener(SHOWN_EVENT, listener);
+};
 
 /** Changes the site hears of (another tab, the server's events) reach the frames too. */
 let watching: QueryClient | null = null;
@@ -46,6 +102,8 @@ function watchChanges(qc: QueryClient) {
   if (watching === qc) return;
   watching = qc;
   qc.getQueryCache().subscribe((e) => {
+    // Signed out: nothing read for the owner stays.
+    if (e.type === 'removed' && e.query.queryKey[0] === 'miniapps') answers.clear();
     if (
       e.type === 'updated' &&
       e.action.type === 'invalidate' &&
@@ -156,7 +214,9 @@ export function FrameHost(props: FrameHostProps) {
     void requestFromController(launchOpened).then(() => {
       if (!live) return;
       const after = launchAsk(app, qc.getQueryData<MiniappState>(STATE_KEY));
-      if (after?.required.length) navigate('/miniapps');
+      // Left without what it needs: back to the screen, in place of the app's page (so Back
+      // doesn't open it again).
+      if (after?.required.length) navigate('/miniapps', { replace: true });
       else setLaunched(true);
     });
     return () => {
@@ -202,10 +262,14 @@ function Frame({
   const [params] = useSearchParams();
   const state = useMiniappState();
   const iframe = useRef<HTMLIFrameElement>(null);
-  const [doc, setDoc] = useState<string | null>(null);
+  const [doc, setDoc] = useState<string | null>(() => readyDocument(app.id));
   const [failed, setFailed] = useState<string | null>(null);
   const [generation, setGeneration] = useState(0);
-  const [height, setHeight] = useState<number | null>(null);
+  const [height, setHeight] = useState<number | null>(
+    place === 'widget' ? (heights[app.id] ?? null) : null,
+  );
+  /** Its content is on screen: the frame fades in (until then it keeps its place, unseen). */
+  const [shown, setShown] = useState(place === 'background');
   const [backs, setBacks] = useState<number[]>([]);
 
   const raw = given ?? (place === 'app' && !trial ? params.get('open') : null);
@@ -224,7 +288,9 @@ function Frame({
   // The frame's document (again when the app's code changes in development).
   useEffect(() => {
     let live = true;
-    setDoc(null);
+    const ready = readyDocument(app.id);
+    setDoc(ready);
+    if (ready) return;
     frameDocument(app.id).then(
       (d) => live && setDoc(d),
       (e: Error) => live && setFailed(e.message),
@@ -348,11 +414,21 @@ function Frame({
             body = new FormData();
             (body as FormData).append('file', file);
           }
-          const res = await apiFetch<unknown>(route.path, {
-            method: route.method,
-            body: route.method === 'GET' ? undefined : body,
-            query: Object.fromEntries(route.query),
-          });
+          const send = () =>
+            apiFetch<unknown>(route.path, {
+              method: route.method,
+              body: route.method === 'GET' ? undefined : body,
+              query: Object.fromEntries(route.query),
+            });
+          if (route.method === 'GET' && !t) {
+            // The last answer at once, read again behind it (see `answers`).
+            const key = `${app.id} ${route.path}?${route.query}`;
+            const kept = answers.get(key);
+            if (!kept) return readFresh(key, app.id, send);
+            if (Date.now() - kept.at > FRESH_MS) readFresh(key, app.id, send).catch(() => {});
+            return kept.value;
+          }
+          const res = await send();
           if (route.method !== 'GET') afterChange(res);
           return res;
         }
@@ -429,9 +505,19 @@ function Frame({
         }
         case 'resize': {
           const h = Number(args.height);
-          if (p === 'widget' && Number.isFinite(h)) setHeight(Math.max(0, Math.min(h, 4000)));
+          if (p === 'widget' && Number.isFinite(h)) {
+            const next = Math.max(0, Math.min(h, 4000));
+            setHeight(next);
+            // Its content is in: show it (an empty first report is its loading, not content).
+            if (next > 0 && !t) rememberHeight(app.id, next);
+            if (next > 0) setShown(true);
+          }
           return null;
         }
+        case 'shown':
+          setShown(true);
+          if (p === 'app') window.dispatchEvent(new CustomEvent(SHOWN_EVENT, { detail: app.id }));
+          return null;
         case 'back-push':
         case 'back-release': {
           const token = Number(args.token);
@@ -481,13 +567,20 @@ function Frame({
       );
     };
     window.addEventListener('message', onMessage);
-    everyFrame.add(emit);
+    everyFrame.set(emit, app.id);
     watchChanges(qc);
     return () => {
       window.removeEventListener('message', onMessage);
       everyFrame.delete(emit);
     };
-  }, [doc, handle, post, emit, qc]);
+  }, [doc, handle, post, emit, qc, app.id]);
+
+  // Should the app never say it is on show (it crashed, or is slow), it is shown anyway.
+  useEffect(() => {
+    if (!doc || shown) return;
+    const t = setTimeout(() => setShown(true), place === 'widget' ? 1500 : 700);
+    return () => clearTimeout(t);
+  }, [doc, shown, place]);
 
   // Its permissions changed (an answer in Settings, a reviewer's decision): it hears at once.
   useEffect(() => {
@@ -546,7 +639,12 @@ function Frame({
         {app.name} couldn’t start: {failed}
       </p>
     );
-  if (!doc) return place === 'background' ? null : <Loading className={cn(fill && 'px-4')} />;
+  if (!doc) {
+    if (place === 'background') return null;
+    // A widget keeps its place (its last height) while it starts; an app's screen stays calm.
+    if (place === 'widget') return <div style={{ height: height ?? 0 }} />;
+    return <Loading className={cn(fill && 'px-4')} />;
+  }
   return (
     <>
       <iframe
@@ -569,7 +667,14 @@ function Frame({
         }}
         className={cn(
           'block w-full border-0 bg-transparent',
-          place === 'background' && 'hidden',
+          place === 'background'
+            ? 'hidden'
+            : cn(
+                'duration-200 ease-out motion-reduce:transition-none',
+                // A widget's size changes smoothly once it is on show.
+                place === 'widget' && shown ? 'transition-[opacity,height]' : 'transition-opacity',
+                !shown && 'opacity-0',
+              ),
           className,
         )}
         style={{

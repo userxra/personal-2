@@ -1,6 +1,7 @@
 import { ChevronLeft } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { backSteps, cameFrom } from '../../lib/backClose';
 import { Page, PAGE_FRAME } from '../../components/shell/PageHeader';
 
 /** The top of every miniapp-related screen: back to the miniapps screen, then the title. */
@@ -24,11 +25,21 @@ export function MiniappFrame({
   fill?: boolean;
   children: ReactNode;
 }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  // Opened from the page it goes back to: step back in history to it (as the phone's Back),
+  // rather than adding another entry for it.
+  const stepBack = cameFrom(location.state) === back.to;
   const header = (
     <header className="pt-safe">
       <div className="flex h-[calc(3.5rem+env(safe-area-inset-top))] items-center pt-safe lg:mt-4">
         <Link
           to={back.to}
+          onClick={(e) => {
+            if (!stepBack) return;
+            e.preventDefault();
+            navigate(-backSteps());
+          }}
           className="-ml-2 flex h-10 items-center gap-1 rounded pl-1 pr-2 text-sm text-ink-muted hover:bg-surface-2 hover:text-ink active:bg-surface-2/60 sm:h-8"
         >
           <ChevronLeft className="h-5 w-5 sm:h-4 sm:w-4" /> {back.label}

@@ -254,6 +254,35 @@
     }
   }
 
+  /*
+   * A page within an app (a miniapp's inner page, as Settings' and the Store's) slides in a
+   * little from the side it comes from. `backwards` only: no transform stays on it afterwards.
+   */
+  .page-in-forward {
+    animation: page-in-forward 260ms cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
+  }
+  .page-in-back {
+    animation: page-in-back 260ms cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
+  }
+  @keyframes page-in-forward {
+    from {
+      opacity: 0;
+      transform: translateX(1.5rem);
+    }
+  }
+  @keyframes page-in-back {
+    from {
+      opacity: 0;
+      transform: translateX(-1.5rem);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .page-in-forward,
+    .page-in-back {
+      animation: none;
+    }
+  }
+
   /* Miniapps screen while arranging: tiles wobble gently, like a phone's. */
   .tile-jiggle {
     animation: tile-jiggle 0.32s ease-in-out infinite alternate;

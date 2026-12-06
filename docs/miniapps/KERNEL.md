@@ -104,7 +104,7 @@ site's own code as is: the miniapps state and its hooks (`useMiniappState`, `use
 running a miniapp in its frame (`MiniappHost`, `MiniappFrame`, `pathOf`, `miniappById`,
 `MINIAPPS`), the permission queue (`usePermissionQueue`, `SettingsLayer`, `settingsReady`), icons
 (`MiniappIcon`), and the site's UI and plumbing (`Page`, `PAGE_FRAME`, `Dialog`, `PointMenu`,
-`Loading`, `useToast`, `errorMessage`, `useBackToClose`, `useHoldWork`, `cn`, `useNow`, `Link`,
+`Loading`, `useToast`, `errorMessage`, `useBackToClose`, `openedFrom`, `useHoldWork`, `cn`, `useNow`, `Link`,
 `useNavigate`, `useParams`).
 
 Miniapps can't import it (lint). Kernel apps never import `client/src` by path, only this.

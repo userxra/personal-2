@@ -42,6 +42,14 @@ the contract between the host and an app. The map of all miniapp docs is
   toolkit taken from the runtime. In a build they are `miniapp-frames/<name>-<hash>.js` (precached
   for offline use); in development they are built when first asked for, and open frames reload
   after a change. The site finds them in `virtual:miniapp-frames`.
+- **Starting fast** (decision 54): a frame's document is put together once per app
+  (`frameDocument`, also called while an icon's opening animation plays); its reads are answered
+  from the page's last answer and read again behind it (`answers` in `FrameHost.tsx`: memory only,
+  forgotten on any change, never for a trial run); a widget opens at its last height; a frame is
+  shown, faded in, once it says `shown` (the runtime sends it after the app's own content is
+  drawn) or after a short wait. Badges and live icons last worked out are kept on the device
+  with the query cache and shown at once; their hidden frames start when the page is idle and
+  stay three minutes after nothing shows the app.
 - **Places a frame is shown:** an app's screen (`AppWindow`, filling the screen under the title
   bar, or all of it full screen; the frame scrolls by itself), its widget (sized to its content),
   Settings on top of another app (the permission controller), a reviewer's trial run, and hidden
@@ -97,10 +105,13 @@ tried in Review, and no app can manage it, its data or its permissions (`require
   (`ask:`, `pick:`), validated by `OPENED` in `frame/routes.ts`. The Store uses `app:<id>` for an app's page;
   Settings uses it for requests and for Miniapp info: holding an app on the screen (or right-clicking it) shows a menu with **Miniapp
   info**, which opens Settings at that app's page (`client/kernel/launcher/HomeScreen.tsx` `onHold`,
-  `useDragReorder.ts`). Holding still shows the menu; moving the finger after that picks the
+  `useDragReorder.ts`); holding an icon inside an open folder shows its menu too (Miniapp info,
+  Take out of folder, Edit folder: `FolderView.tsx`). Holding still shows the menu; moving the finger after that picks the
   tile up to drag, as before. Without Settings published, Miniapp info opens the Store page.
 - **Closing:** `useMiniapp().close` is set only for Settings opened on top of another app.
-- **Back:** `useBackToClose(open, onClose)` gives anything an app shows on top a history step,
+- **Back:** the title bar's back link (`MiniappFrame`) steps back in history when the app was
+  opened from the page it names (the launcher opens apps with `openedFrom('/miniapps')`), so the
+  phone's Back afterwards never returns into the app. `useBackToClose(open, onClose)` gives anything an app shows on top a history step,
   so the phone's Back closes it (decision 39). The frame has no history of its own: the site adds
   the entry and tells the frame when Back reaches it (`sdk/frame/back.ts`).
 - **Time:** `useView(name)` names the part on screen; time is recorded per place (decision 35).

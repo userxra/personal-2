@@ -25,6 +25,7 @@ import {
   may,
   MiniappIcon,
   MiniappHost,
+  openedFrom,
   PAGE_FRAME,
   pathOf,
   PointMenu,
@@ -186,14 +187,17 @@ export default function HomeScreen() {
     toast({ message: 'Widget added' });
   };
 
+  // Opened from here: an app's back button steps back to this screen rather than adding it again.
   const openIcon = useCallback(
-    (to: string, iconEl: HTMLElement | null) => launchFrom(iconEl, () => navigate(to)),
+    (to: string, iconEl: HTMLElement | null) =>
+      launchFrom(iconEl, () => navigate(to, { state: openedFrom('/miniapps') }), to),
     [navigate],
   );
 
   /** Settings' page about an app, as a phone's "App info"; its Store page without Settings. */
   const infoPath = (id: string) =>
     pathOf(apps.some((a) => a.id === 'settings') ? `info:${id}` : `store:${id}`) ?? '/miniapps';
+  const openInfo = (id: string) => navigate(infoPath(id), { state: openedFrom('/miniapps') });
   const menuTile = menu ? byKey.get(menu.key) : undefined;
   const menuItems: MenuItem[] =
     menuTile?.kind === 'app' || menuTile?.kind === 'widget'
@@ -201,7 +205,7 @@ export default function HomeScreen() {
           {
             label: 'Miniapp info',
             icon: <Info />,
-            onSelect: () => navigate(infoPath(menuTile.app.id)),
+            onSelect: () => openInfo(menuTile.app.id),
           },
           { label: 'Edit screen', icon: <LayoutGrid />, onSelect: () => setEditing(true) },
           ...(menuTile.kind === 'widget'
@@ -233,6 +237,7 @@ export default function HomeScreen() {
     alt: i % 2 === 1,
     badge: badgeOf(t),
     merging: drag.mergeTarget === t.key,
+    held: menu?.key === t.key,
     onNudge: (by: number) => drag.nudge(t.key, by),
     onOpenIcon: openIcon,
     onOpenFolder: (id: string, origin: DOMRect | null) => setOpen({ id, origin }),
@@ -390,6 +395,7 @@ export default function HomeScreen() {
             setOpen(null);
             openIcon(iconLookOf(t).to, el);
           }}
+          onInfo={(t) => t.kind === 'app' && openInfo(t.app.id)}
         />
       )}
 
@@ -429,6 +435,7 @@ function TileView({
   lifted,
   badge,
   merging,
+  held,
   onNudge,
   onOpenIcon,
   onOpenFolder,
@@ -443,6 +450,8 @@ function TileView({
   badge?: Badge;
   /** A dragged icon is held over this one: it is about to become (or join) a folder. */
   merging: boolean;
+  /** Its menu is open (held): it rises a little, as on a phone. */
+  held?: boolean;
   onNudge: (by: number) => void;
   onOpenIcon: (to: string, iconEl: HTMLElement | null) => void;
   onOpenFolder: (id: string, origin: DOMRect | null) => void;
@@ -473,7 +482,11 @@ function TileView({
   if (tile.kind === 'widget') {
     return (
       <div
-        className={cn('flex flex-col items-center gap-1.5', jiggle)}
+        className={cn(
+          'flex flex-col items-center gap-1.5 transition-transform duration-200 ease-out',
+          jiggle,
+          held && 'scale-[1.02]',
+        )}
         style={{ ['--jiggle' as string]: '0.35deg' }}
       >
         <div
@@ -522,9 +535,9 @@ function TileView({
   const picture = (
     <span
       className={cn(
-        'relative inline-flex transition-transform duration-150',
+        'relative inline-flex transition-transform duration-200 ease-out',
         jiggle,
-        merging && 'scale-110',
+        (merging || held) && 'scale-110',
       )}
     >
       {isFolder ? (
@@ -538,7 +551,9 @@ function TileView({
           <MiniappIcon
             {...look!}
             className={cn(
-              !editing && 'transition-transform duration-100 group-active:scale-[0.92]',
+              !editing &&
+                !held &&
+                'transition-transform duration-150 ease-out group-active:scale-[0.92]',
             )}
           />
         </>

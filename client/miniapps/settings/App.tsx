@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import {
   useBackToClose,
   useMiniapp,
@@ -46,6 +46,7 @@ export default function SettingsApp() {
   const back = () => setStack((s) => s.slice(0, -1));
   const nav = { open, back };
   const first = stack.length === base.current;
+  const motion = usePageMotion(stack.length);
 
   return (
     <>
@@ -54,33 +55,57 @@ export default function SettingsApp() {
           <BackStep key={i} onBack={() => setStack((s) => s.slice(0, i))} />
         ),
       )}
-      {top.kind === 'home' ? (
-        <HomePage nav={nav} list={list} storage={storage} />
-      ) : top.kind === 'apps' ? (
-        <AppsPage nav={nav} list={list} />
-      ) : top.kind === 'app' ? (
-        <AppPage
-          nav={nav}
-          id={top.id}
-          list={list}
-          storage={storage}
-          back={first ? 'Settings' : 'Apps'}
-        />
-      ) : top.kind === 'appData' ? (
-        <AppDataPage nav={nav} id={top.id} list={list} storage={storage} />
-      ) : top.kind === 'storage' ? (
-        <StoragePage nav={nav} list={list} storage={storage} />
-      ) : top.kind === 'ask' ? (
-        <AskPage nav={nav} id={top.id} perms={top.perms} list={list} />
-      ) : top.kind === 'pick' ? (
-        <PickPage nav={nav} id={top.id} list={list} />
-      ) : top.kind === 'permissions' ? (
-        <PermissionsPage nav={nav} list={list} />
-      ) : (
-        <AboutPage nav={nav} list={list} />
-      )}
+      <div key={stack.length} className={motion}>
+        {top.kind === 'home' ? (
+          <HomePage nav={nav} list={list} storage={storage} />
+        ) : top.kind === 'apps' ? (
+          <AppsPage nav={nav} list={list} />
+        ) : top.kind === 'app' ? (
+          <AppPage
+            nav={nav}
+            id={top.id}
+            list={list}
+            storage={storage}
+            back={first ? 'Settings' : 'Apps'}
+          />
+        ) : top.kind === 'appData' ? (
+          <AppDataPage nav={nav} id={top.id} list={list} storage={storage} />
+        ) : top.kind === 'storage' ? (
+          <StoragePage nav={nav} list={list} storage={storage} />
+        ) : top.kind === 'ask' ? (
+          <AskPage nav={nav} id={top.id} perms={top.perms} list={list} />
+        ) : top.kind === 'pick' ? (
+          <PickPage nav={nav} id={top.id} list={list} />
+        ) : top.kind === 'permissions' ? (
+          <PermissionsPage nav={nav} list={list} />
+        ) : (
+          <AboutPage nav={nav} list={list} />
+        )}
+      </div>
     </>
   );
+}
+
+/**
+ * A page change within the app: the new page slides in from the side it comes from, starts at
+ * its top, and the page returned to is where it was left.
+ */
+function usePageMotion(depth: number): string {
+  const last = useRef(depth);
+  const motion = useRef('');
+  const scrolls = useRef<number[]>([]);
+  if (depth !== last.current)
+    motion.current = depth > last.current ? 'page-in-forward' : 'page-in-back';
+  useLayoutEffect(() => {
+    const from = last.current;
+    if (depth === from) return;
+    if (depth > from) {
+      scrolls.current[from] = window.scrollY;
+      window.scrollTo(0, 0);
+    } else window.scrollTo(0, scrolls.current[depth] ?? 0);
+    last.current = depth;
+  }, [depth]);
+  return motion.current;
 }
 
 /** One page on the stack: Back closes it. */

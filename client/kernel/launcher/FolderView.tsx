@@ -1,9 +1,13 @@
-import { ArrowUpLeft } from 'lucide-react';
+import { ArrowUpLeft, Info, LayoutGrid } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BadgeDot, type Tone } from './tiles';
-import { cn, iconLookOf, MiniappIcon, useBackToClose } from '@miniapp/kernel';
-import type { Badge, IconTile } from '@miniapp/kernel';
+import { cn, iconLookOf, MiniappIcon, PointMenu, useBackToClose } from '@miniapp/kernel';
+import type { Badge, IconTile, MenuItem } from '@miniapp/kernel';
+
+/** How long an icon is held for its menu, and how far the finger may wander meanwhile. */
+const HOLD_MS = 420;
+const SLOP = 10;
 
 /** Folder panels on the wallpaper: frosted, a little lighter or darker than what's behind. */
 const PANEL: Record<Tone, string> = {
@@ -14,8 +18,9 @@ const PANEL: Record<Tone, string> = {
 
 /**
  * An open folder, over a blurred screen, grown from the folder's icon: its name (tap to
- * rename), its icons (tap to open). "Edit", or holding an icon, shows a button on each icon to
- * take it out of the folder.
+ * rename), its icons (tap to open). Holding an icon (or right-clicking it) shows its menu, as on
+ * the screen: Miniapp info, take it out of the folder, or edit the folder. "Edit" shows a button
+ * on each icon to take it out.
  */
 export function FolderView({
   name,
@@ -29,6 +34,7 @@ export function FolderView({
   onRename,
   onTakeOut,
   onOpen,
+  onInfo,
 }: {
   name: string;
   items: IconTile[];
@@ -42,11 +48,17 @@ export function FolderView({
   onRename: (name: string) => void;
   onTakeOut: (key: string) => void;
   onOpen: (tile: IconTile, iconEl: HTMLElement | null) => void;
+  /** Settings' page about the app ("Miniapp info"). */
+  onInfo: (tile: IconTile) => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(startEditing);
   const [title, setTitle] = useState(name);
-  const hold = useRef<number>();
+  /** The icon being pressed: held long enough, it shows its menu instead of opening. */
+  const press = useRef<{ x: number; y: number; timer: number; held: boolean } | null>(null);
+  const [menu, setMenu] = useState<{ tile: IconTile; at: { x: number; y: number } } | null>(null);
+  const menuOpen = useRef(false);
+  menuOpen.current = !!menu;
   useEffect(() => setTitle(name), [name]);
 
   const backdrop = useRef<HTMLDivElement>(null);
@@ -132,7 +144,8 @@ export function FolderView({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeRef.current();
+      // Escape closes the icon's menu first (the menu sees it), then the folder.
+      if (e.key === 'Escape' && !menuOpen.current) closeRef.current();
     };
     window.addEventListener('keydown', onKey);
     const prev = document.body.style.overflow;
@@ -142,6 +155,25 @@ export function FolderView({
       document.body.style.overflow = prev;
     };
   }, []);
+
+  const showMenu = (tile: IconTile, el: HTMLElement) => {
+    const r = (el.querySelector('[data-icon]') ?? el).getBoundingClientRect();
+    window.getSelection()?.removeAllRanges();
+    setMenu({ tile, at: { x: r.left, y: r.bottom + 8 } });
+  };
+  const menuItems: MenuItem[] = menu
+    ? [
+        ...(menu.tile.kind === 'app'
+          ? [{ label: 'Miniapp info', icon: <Info />, onSelect: () => onInfo(menu.tile) }]
+          : []),
+        {
+          label: 'Take out of folder',
+          icon: <ArrowUpLeft />,
+          onSelect: () => onTakeOut(menu.tile.key),
+        },
+        { label: 'Edit folder', icon: <LayoutGrid />, onSelect: () => setEditing(true) },
+      ]
+    : [];
 
   const commitTitle = () => {
     const t = title.trim() || 'Folder';
@@ -202,24 +234,56 @@ export function FolderView({
                 <button
                   type="button"
                   onClick={(e) => {
-                    if (editing) return;
+                    // The click ending a hold doesn't open the app: its menu is showing.
+                    if (press.current?.held || editing) return;
                     onOpen(t, e.currentTarget.querySelector<HTMLElement>('[data-icon]'));
                   }}
-                  onPointerDown={() => {
-                    hold.current = window.setTimeout(() => setEditing(true), 450);
+                  onPointerDown={(e) => {
+                    if (editing || (e.pointerType === 'mouse' && e.button !== 0)) return;
+                    const el = e.currentTarget;
+                    const p = {
+                      x: e.clientX,
+                      y: e.clientY,
+                      held: false,
+                      timer: window.setTimeout(() => {
+                        p.held = true;
+                        navigator.vibrate?.(12);
+                        showMenu(t, el);
+                      }, HOLD_MS),
+                    };
+                    press.current = p;
                   }}
-                  onPointerUp={() => window.clearTimeout(hold.current)}
-                  onPointerLeave={() => window.clearTimeout(hold.current)}
-                  onContextMenu={(e) => e.preventDefault()}
-                  className="flex w-full select-none flex-col items-center gap-1.5 [-webkit-touch-callout:none]"
+                  onPointerMove={(e) => {
+                    const p = press.current;
+                    if (p && !p.held && Math.hypot(e.clientX - p.x, e.clientY - p.y) > SLOP)
+                      window.clearTimeout(p.timer);
+                  }}
+                  onPointerUp={() => press.current && window.clearTimeout(press.current.timer)}
+                  onPointerCancel={() => press.current && window.clearTimeout(press.current.timer)}
+                  onPointerLeave={() => press.current && window.clearTimeout(press.current.timer)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    // A touch's long press already showed it (by the timer); this is a right-click.
+                    if (editing || press.current?.held) return;
+                    showMenu(t, e.currentTarget);
+                  }}
+                  className="group flex w-full select-none flex-col items-center gap-1.5 [-webkit-touch-callout:none]"
                 >
                   <span
                     className={cn(
-                      'relative inline-flex',
+                      'relative inline-flex transition-transform duration-200 ease-out',
                       editing && cn('tile-jiggle', i % 2 && 'tile-jiggle-b'),
+                      menu?.tile.key === t.key && 'scale-110',
                     )}
                   >
-                    <MiniappIcon {...look} />
+                    <MiniappIcon
+                      {...look}
+                      className={cn(
+                        !editing &&
+                          menu?.tile.key !== t.key &&
+                          'transition-transform duration-150 ease-out group-active:scale-[0.92]',
+                      )}
+                    />
                     {badges[t.key] !== undefined && <BadgeDot value={badges[t.key]!} />}
                   </span>
                   <span className={cn('max-w-full truncate px-1 text-[0.8125rem] leading-4', ink)}>
@@ -242,6 +306,15 @@ export function FolderView({
           })}
         </div>
       </div>
+      <PointMenu
+        at={menu?.at ?? null}
+        items={menuItems}
+        label={menu ? iconLookOf(menu.tile).name : 'Icon'}
+        onClose={() => {
+          setMenu(null);
+          press.current = null;
+        }}
+      />
     </div>,
     document.body,
   );
