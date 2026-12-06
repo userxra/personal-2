@@ -49,7 +49,7 @@ export type { MenuItem } from '../../../components/ui/Menu';
 export { Loading } from '../../../components/ui/misc';
 export { useToast } from '../../../context/ToastContext';
 export { errorMessage } from '../../../lib/apiFetch';
-export { useBackToClose } from '../../../lib/backClose';
+export { openedFrom, useBackToClose } from '../../../lib/backClose';
 export { holdWork, useHoldWork } from '../../../lib/busy';
 export { cn } from '../../../lib/cn';
 export { useNow } from '../sdk/dates';

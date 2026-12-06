@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useBackToClose } from '../../lib/backClose';
@@ -20,6 +20,8 @@ const placements: Record<Placement, string> = {
 };
 
 let openCount = 0;
+
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 interface DialogProps {
   open: boolean;
@@ -51,6 +53,13 @@ export function Dialog({
   history = true,
 }: DialogProps) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const backdropRef = useRef<HTMLDivElement>(null);
+  // Drawn a moment longer than it is open, to fade away.
+  const [mounted, setMounted] = useState(open);
+  if (open && !mounted) setMounted(true);
+  // While it fades away, it shows what it showed (its owner may have cleared it already).
+  const last = useRef({ title, children });
+  if (open) last.current = { title, children };
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   // An open dialog is often a form; pull to refresh and updates wait until it closes.
@@ -99,16 +108,59 @@ export function Dialog({
     };
   }, [open, initialFocus]);
 
-  if (!open) return null;
+  // Opening: the shade fades in and the panel rises into place. `translate`, `scale` and
+  // `opacity` only (the panel's own `transform` places it), so it stays smooth.
+  useLayoutEffect(() => {
+    if (!open || reducedMotion()) return;
+    backdropRef.current?.animate([{ opacity: 0 }, { opacity: 1 }], {
+      duration: 200,
+      easing: 'ease-out',
+    });
+    panelRef.current?.animate(
+      [
+        { opacity: 0, translate: '0 10px', scale: '0.98' },
+        { opacity: 1, translate: '0 0', scale: '1' },
+      ],
+      { duration: 220, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1)' },
+    );
+  }, [open]);
+
+  // Closing: the reverse, quicker, then it goes.
+  useEffect(() => {
+    if (open || !mounted) return;
+    if (reducedMotion() || !panelRef.current) return setMounted(false);
+    const opts = { duration: 140, easing: 'ease-in', fill: 'forwards' as const };
+    const shade = backdropRef.current?.animate([{ opacity: 1 }, { opacity: 0 }], opts);
+    const panel = panelRef.current.animate(
+      [
+        { opacity: 1, translate: '0 0', scale: '1' },
+        { opacity: 0, translate: '0 6px', scale: '0.985' },
+      ],
+      opts,
+    );
+    const t = setTimeout(() => setMounted(false), 140);
+    return () => {
+      clearTimeout(t);
+      shade?.cancel();
+      panel.cancel();
+    };
+  }, [open, mounted]);
+
+  if (!mounted) return null;
 
   return createPortal(
-    <div className="fixed inset-0 z-50">
-      <div className="absolute inset-0 bg-[rgb(8_11_16/0.6)]" onClick={onClose} aria-hidden />
+    <div className={cn('fixed inset-0 z-50', !open && 'pointer-events-none')}>
+      <div
+        ref={backdropRef}
+        className="absolute inset-0 bg-[rgb(8_11_16/0.6)]"
+        onClick={onClose}
+        aria-hidden
+      />
       <div
         ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-label={title}
+        aria-label={last.current.title}
         tabIndex={-1}
         className={cn(
           'absolute flex flex-col overflow-hidden border border-line bg-raised shadow-[0_16px_48px_-12px_rgb(0_0_0/0.5)] outline-none',
@@ -120,13 +172,13 @@ export function Dialog({
       >
         {!hideTitle && (
           <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line py-2 pl-4 pr-2">
-            <h2 className="text-sm font-medium text-ink">{title}</h2>
+            <h2 className="text-sm font-medium text-ink">{last.current.title}</h2>
             <IconButton label="Close" onClick={onClose}>
               <X className="h-4 w-4" />
             </IconButton>
           </div>
         )}
-        {children}
+        {last.current.children}
       </div>
     </div>,
     document.body,

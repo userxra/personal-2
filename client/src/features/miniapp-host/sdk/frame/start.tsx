@@ -102,6 +102,20 @@ const INNER: Record<FrameLayout, string> = {
   background: '',
 };
 
+/**
+ * Tells the site once the app's own content (not a loading fallback) is on screen, so it can
+ * show the frame then, faded in, rather than a blank one.
+ */
+let told = false;
+function Shown() {
+  useEffect(() => {
+    if (told) return;
+    told = true;
+    requestAnimationFrame(() => requestAnimationFrame(() => send('shown')));
+  }, []);
+  return null;
+}
+
 function Runtime({
   init,
   def,
@@ -143,7 +157,10 @@ function Runtime({
   return (
     <MiniappContext.Provider value={value}>
       <Boundary name={def.name}>
-        <Suspense fallback={init.place === 'app' ? <Loading /> : null}>{children}</Suspense>
+        <Suspense fallback={init.place === 'app' ? <Loading /> : null}>
+          <Shown />
+          {children}
+        </Suspense>
       </Boundary>
     </MiniappContext.Provider>
   );

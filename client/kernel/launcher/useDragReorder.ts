@@ -104,10 +104,23 @@ export function useDragReorder({
     }
   };
 
-  // Follow the saved order whenever no tile is being dragged.
+  /** Where each tile was after the last layout, in page coordinates (scrolling aside). */
+  const lastRects = useRef(new Map<string, { x: number; y: number }>());
+
+  // Follow the saved order whenever no tile is being dragged. Tiles that stay slide from where
+  // they were to their new place (one taken off, one added, a folder made); new ones grow in.
+  // Before the screen is painted, so nothing jumps first.
   const keysSig = keys.join('|');
-  useEffect(() => {
-    if (!press.current?.active) setOrder(keys);
+  useLayoutEffect(() => {
+    if (press.current?.active || orderRef.current.join('|') === keysSig) return;
+    if (lastRects.current.size) {
+      const m = new Map<string, DOMRect>();
+      lastRects.current.forEach((p, k) =>
+        m.set(k, new DOMRect(p.x - window.scrollX, p.y - window.scrollY)),
+      );
+      before.current = m;
+    }
+    setOrder(keys);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keysSig]);
 
@@ -124,7 +137,17 @@ export function useDragReorder({
     if (!prev || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     els.current.forEach((el, k) => {
       const a = prev.get(k);
-      if (!a || k === press.current?.key) return;
+      if (k === press.current?.key) return;
+      if (!a) {
+        el.animate(
+          [
+            { opacity: 0, transform: 'scale(0.6)' },
+            { opacity: 1, transform: 'none' },
+          ],
+          { duration: 260, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1.15)' },
+        );
+        return;
+      }
       const b = el.getBoundingClientRect();
       const dx = a.left - b.left;
       const dy = a.top - b.top;
@@ -135,6 +158,16 @@ export function useDragReorder({
       });
     });
   }, [order]);
+
+  // Remember where every tile is after each layout (for the slide above).
+  useLayoutEffect(() => {
+    const m = new Map<string, { x: number; y: number }>();
+    els.current.forEach((el, k) => {
+      const r = el.getBoundingClientRect();
+      m.set(k, { x: r.left + window.scrollX, y: r.top + window.scrollY });
+    });
+    lastRects.current = m;
+  });
 
   const move = useCallback((to: number) => {
     const p = press.current;

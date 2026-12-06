@@ -50,7 +50,7 @@ function hiddenBack() {
   fallback = setTimeout(() => {
     hidden = 0;
     flush();
-  }, 800);
+  }, 1500);
 }
 
 let installed = false;
@@ -125,6 +125,26 @@ export function useBackToClose(open: boolean, onClose: () => void, enabled = tru
     };
   }, [open, enabled]);
 }
+
+/**
+ * How many history steps lead back to the page under the current one: one, plus one for each
+ * overlay entry (a dialog, an app's inner page) the page has added on top of its own entry.
+ * `navigate(-backSteps())` returns to the previous page in one go, as the phone's Back would
+ * after closing what is open.
+ */
+export function backSteps(): number {
+  return levelOf(typeof window === 'undefined' ? null : window.history.state) + 1;
+}
+
+/**
+ * Navigation state marking a page opened from another one (`{ from: path }`): its own back
+ * button can then step back in history to it, instead of adding another entry for it.
+ */
+export const openedFrom = (path: string) => ({ from: path });
+export const cameFrom = (state: unknown): string | null => {
+  const f = (state as { from?: unknown } | null)?.from;
+  return typeof f === 'string' ? f : null;
+};
 
 /**
  * For overlays whose open state is a search parameter (`?task=`, `?entry=`): open them with

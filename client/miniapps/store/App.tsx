@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Settings2, ShieldCheck } from 'lucide-react';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import {
   Button,
   cn,
@@ -53,6 +53,7 @@ export default function StoreApp() {
   // Opened straight on an app's page, the phone's Back leaves the Store from it.
   const [first] = useState(page);
   const list = useMiniappList();
+  const motion = usePageMotion(page ? 1 : 0);
 
   if (list.denied)
     return (
@@ -64,17 +65,21 @@ export default function StoreApp() {
   if (list.error || !list.data)
     return <p className="text-sm text-bad">Couldn’t load the Store. Try again in a moment.</p>;
 
-  if (page)
-    return (
-      <AppPage
-        id={page}
-        apps={list.data}
-        canReview={list.canReview}
-        onBack={() => setPage(null)}
-        stacked={page !== first}
-      />
-    );
-  return <ListPage apps={list.data} canReview={list.canReview} onOpen={setPage} />;
+  return (
+    <div key={page ?? ''} className={motion}>
+      {page ? (
+        <AppPage
+          id={page}
+          apps={list.data}
+          canReview={list.canReview}
+          onBack={() => setPage(null)}
+          stacked={page !== first}
+        />
+      ) : (
+        <ListPage apps={list.data} canReview={list.canReview} onOpen={setPage} />
+      )}
+    </div>
+  );
 }
 
 function ListPage({
@@ -191,6 +196,28 @@ function Row({ app, onOpen }: { app: MiniappListItem; onOpen: () => void }) {
       )}
     </li>
   );
+}
+
+/**
+ * A page change within the app: the new page slides in from the side it comes from, starts at
+ * its top, and the page returned to is where it was left.
+ */
+function usePageMotion(depth: number): string {
+  const last = useRef(depth);
+  const motion = useRef('');
+  const scrolls = useRef<number[]>([]);
+  if (depth !== last.current)
+    motion.current = depth > last.current ? 'page-in-forward' : 'page-in-back';
+  useLayoutEffect(() => {
+    const from = last.current;
+    if (depth === from) return;
+    if (depth > from) {
+      scrolls.current[from] = window.scrollY;
+      window.scrollTo(0, 0);
+    } else window.scrollTo(0, scrolls.current[depth] ?? 0);
+    last.current = depth;
+  }, [depth]);
+  return motion.current;
 }
 
 /** One page on the stack: Back closes it. */
