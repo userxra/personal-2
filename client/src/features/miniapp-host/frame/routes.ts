@@ -100,6 +100,7 @@ export function summaryOf(d: AppManifest): MiniappSummary {
     permissions: d.permissions,
     required: d.required ?? [],
     askWhenUsed: d.askWhenUsed ?? [],
+    hosts: d.hosts ?? [],
     dataUse: d.dataUse,
     hasWidget: d.widget,
   };

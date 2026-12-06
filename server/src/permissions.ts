@@ -217,6 +217,12 @@ const PERMISSIONS: Record<MiniappPermission, Omit<MiniappPermissionInfo, 'id'>> 
     label: 'Show short messages',
     description: 'Brief notes at the bottom of the screen, with at most one action.',
   },
+  'app.internet': {
+    tier: 'normal',
+    label: 'Use the internet',
+    description:
+      'Talks to the web addresses listed for it and approved in Review (shown with this permission), through the site. Nothing else on the internet.',
+  },
   'app.files': {
     tier: 'sensitive',
     label: 'Keep files',
@@ -339,6 +345,19 @@ export function grantable(
 ): granted is MiniappPermission[] {
   return granted.every((p) => isMiniappPermission(p) && requested.includes(p));
 }
+
+/**
+ * A host name an app may list for `app.internet`: a public DNS name with a dot (no IP address,
+ * no port, no `localhost`), lower case.
+ */
+export const isInternetHost = (h: unknown): h is string =>
+  typeof h === 'string' &&
+  h.length <= 253 &&
+  /^(?=.*[a-z])([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(h) &&
+  !/(^|\.)(localhost|local|internal|localdomain|home\.arpa)$/.test(h);
+
+/** At most this many hosts per app. */
+export const MAX_INTERNET_HOSTS = 10;
 
 // ---------------------------------------------------------------- kernel apps
 

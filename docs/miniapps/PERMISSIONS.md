@@ -18,6 +18,7 @@ what was granted works. Above the normal tier, the owner must also say yes on th
 | `app.liveIcon`          | normal          | An icon that follows its data                                                      | (host only)                                       | `liveIcon()` in the manifest        |
 | `app.fullScreen`        | normal          | No title bar; colouring the status bar                                             | (host only)                                       | `fullScreen`, `useStatusBarColor`   |
 | `app.notify`            | normal          | Short messages (toasts)                                                            | (host only)                                       | `useToast`                          |
+| `app.internet`          | normal          | HTTPS requests to the hosts its manifest lists, approved in Review, via the server | gateway `internet` (hosts from the catalog)       | `useInternet`                       |
 | `app.files`             | sensitive       | Files of its own in Documents / AppData / <id>, limited                            | gateway `files`                                   | `useAppFiles`                       |
 | `account.profile`       | sensitive       | The owner's display name and since when                                            | gateway `profile`                                 | `useAccountProfile`                 |
 | `documents.read`        | sensitive       | Only the folders and files the owner picked for it, read only                      | gateway `documents`                               | `useDocuments` (`pick`, `list`)     |
@@ -35,6 +36,26 @@ what was granted works. Above the normal tier, the owner must also say yes on th
 `system.storage` never reaches outside miniapps: it counts the apps' folders and saved data only
 (`miniappFileService.usageByApp`), never the owner's own files or entry attachments. Documents
 shows those itself.
+
+## The internet: listed hosts, through the server
+
+Like Android's `INTERNET`, a normal permission (no consent asked), but narrower: an app reaches
+only the hosts it lists in its manifest (`hosts`, public DNS names, at most 10), shown with the
+permission in Review and approved with it (stored as the catalog entry's `hosts`, only while
+`app.internet` is granted). A host it didn't have approved makes it an update (back to Review); the
+server refuses any other host meanwhile (403 `MINIAPP_HOST`).
+
+- The frame still has no network: `useInternet().request(url, init)` goes over the bridge to
+  `POST gateway/internet`, and the server makes the request (`webRequest` in
+  `server/src/lib/webRequest.ts`).
+- HTTPS on the usual port only, no credentials in the address, no redirects followed, no cookies
+  or site headers sent (an app can't set `Cookie`, `Host`, `Origin`, `X-Forwarded-*`...), 10
+  seconds and 1 MB at most, text answers. Every address a host resolves to is checked as it
+  connects: nothing private, loopback, link-local or reserved is ever reached.
+- An app's keys for a service are its own business: it keeps them in its data and sends them as
+  headers (the Crypto app's CoinMarketCap key). Nothing the site holds is ever added.
+- Never in a reviewer's trial run, never for a kernel app (no host approved for one). Nothing is
+  kept on the server: answers aren't cached there, so an app caches in its own data.
 
 ## Documents: picked, or all files
 

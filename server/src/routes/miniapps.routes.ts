@@ -13,8 +13,10 @@ import {
   MINIAPP_PERMISSIONS,
   MINIAPP_TIERS,
   isKernelApp,
+  isInternetHost,
   isMiniappPermission,
   isReservedAppId,
+  MAX_INTERNET_HOSTS,
   requirePermission,
 } from '../permissions.js';
 import { MAX_RANGE_DAYS } from '../services/activityService.js';
@@ -188,6 +190,10 @@ const decisionBody = z
         system: z.boolean().optional(),
         required: permissionList.optional(),
         askWhenUsed: permissionList.optional(),
+        hosts: z
+          .array(z.string().refine(isInternetHost, 'Not a public host name'))
+          .max(MAX_INTERNET_HOSTS)
+          .optional(),
       })
       .strict(),
     requested: permissionList,
@@ -230,6 +236,43 @@ const callerOf = (req: Request) => {
   if (preview && !canReview(req)) throw badRequest('Only a reviewer can try apps in review');
   return { appId: req.params.appId!, preview };
 };
+
+/** `app.internet`: per account, generous for an app and tight for anything running away. */
+const internetLimiter = createLimiter({
+  name: 'miniapp-internet',
+  windowMs: 60 * 1000,
+  max: 60,
+});
+const headerName = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/, 'Not a header name');
+
+miniappRoutes.post(
+  '/apps/:appId/gateway/internet',
+  internetLimiter,
+  validate({
+    params: appParams,
+    query: previewQuery,
+    body: z
+      .object({
+        url: z.string().max(2048),
+        method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']).default('GET'),
+        headers: z
+          .record(
+            headerName,
+            z
+              .string()
+              .max(2000)
+              .regex(/^[\x20-\x7e\t]*$/, 'Printable text'),
+          )
+          .refine((h) => Object.keys(h).length <= 20, 'At most 20 headers')
+          .default({}),
+        body: z.string().max(100_000).optional(),
+      })
+      .strict(),
+  }),
+  asyncHandler(async (req, res) => {
+    res.json(await gateway.internet(ctxOf(req), callerOf(req), req.body));
+  }),
+);
 
 miniappRoutes.get(
   '/apps/:appId/gateway/profile',

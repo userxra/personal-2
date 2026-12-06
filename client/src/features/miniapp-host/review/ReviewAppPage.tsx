@@ -149,6 +149,7 @@ function Review({
     ...(m.system && { system: true }),
     ...(m.required?.length && { required: m.required }),
     ...(m.askWhenUsed?.length && { askWhenUsed: m.askWhenUsed }),
+    ...(m.hosts?.length && { hosts: m.hosts }),
   };
   const sameCode =
     review?.manifest.fingerprint && inspection?.fingerprint
@@ -292,6 +293,8 @@ function Review({
         <PermissionList
           requested={requested}
           reasons={m.permissions}
+          hosts={m.hosts}
+          approvedHosts={review?.status === 'published' ? (review.hosts ?? []) : undefined}
           granted={grants}
           onToggle={toggle}
           isNew={isNew}

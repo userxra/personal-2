@@ -40,9 +40,15 @@ export function PermissionList({
   onToggle,
   isNew,
   askOf,
+  hosts,
+  approvedHosts,
 }: {
   requested: MiniappPermission[];
   reasons: Partial<Record<MiniappPermission, string>>;
+  /** With `app.internet`: the web addresses it lists (shown under that permission). */
+  hosts?: string[];
+  /** Those approved before (new ones are marked). */
+  approvedHosts?: string[];
   granted: ReadonlySet<MiniappPermission>;
   /** Given: each row has a checkbox (Review). */
   onToggle?: (p: MiniappPermission, on: boolean) => void;
@@ -124,6 +130,26 @@ export function PermissionList({
                         <span className="text-ink-faint">The app says: </span>
                         {reasons[p]}
                       </p>
+                    )}
+                    {p === 'app.internet' && (
+                      <div className="mt-1.5 text-xs text-ink-muted">
+                        <span className="text-ink-faint">Only these web addresses: </span>
+                        {hosts?.length ? (
+                          hosts.map((h, n) => (
+                            <span key={h}>
+                              {n > 0 && ', '}
+                              <code className="whitespace-nowrap font-mono text-ink">{h}</code>
+                              {approvedHosts && !approvedHosts.includes(h) && (
+                                <span className="ml-1 rounded-sm bg-warn/15 px-1 text-2xs text-warn">
+                                  New
+                                </span>
+                              )}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="text-bad">none listed</span>
+                        )}
+                      </div>
                     )}
                   </div>
                 </li>

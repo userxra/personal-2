@@ -1268,6 +1268,7 @@ export type MiniappPermission =
   | 'app.liveIcon'
   | 'app.fullScreen'
   | 'app.notify'
+  | 'app.internet'
   | 'account.profile'
   | 'system.apps'
   | 'app.files'
@@ -1321,6 +1322,11 @@ export interface MiniappCatalogEntry {
    * from the Store, and it can't be removed.
    */
   system?: boolean;
+  /**
+   * The web addresses (host names) it may reach with `app.internet`, as approved in Review
+   * (present only when that permission was granted).
+   */
+  hosts?: string[];
 }
 
 /** What the app said about itself when it was reviewed. */
@@ -1340,6 +1346,8 @@ export interface MiniappManifestSnapshot {
   required?: MiniappPermission[];
   /** Permissions asked only when the feature using them is first used, never at launch. */
   askWhenUsed?: MiniappPermission[];
+  /** Host names it talks to with `app.internet` (`pro-api.example.com`). */
+  hosts?: string[];
 }
 
 export interface MiniappReviewEvent {
@@ -1367,6 +1375,15 @@ export interface MiniappReviewDecision {
   /** For `publish`: what to grant (a subset of `requested`). */
   granted: MiniappPermission[];
   note: string;
+}
+
+/** What a web address answered an app (`app.internet`), relayed by the server. */
+export interface MiniappInternetResponse {
+  status: number;
+  /** Its `Content-Type` (empty when it sent none). */
+  contentType: string;
+  /** The answer as text (UTF-8), at most 1 MB. */
+  body: string;
 }
 
 /** A miniapp's own saved data: any JSON it chooses. */

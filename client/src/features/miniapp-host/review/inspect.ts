@@ -92,6 +92,7 @@ const NEEDS: Record<string, MiniappPermission> = {
   useDocuments: 'documents.read',
   usePermissionManager: 'kernel.permissions',
   useWallpaper: 'system.wallpaper',
+  useInternet: 'app.internet',
 };
 
 /** Paths of an app's files, relative to its folder. */

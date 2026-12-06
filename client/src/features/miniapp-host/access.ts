@@ -29,8 +29,18 @@ export function statusOf(def: AppManifest, state: MiniappState | undefined): App
   const e = entryOf(def, state);
   if (!e) return 'waiting';
   if (e.status !== 'published') return e.status;
-  const asksMore = requestedOf(def).some((p) => !e.requested.includes(p));
-  return e.version !== def.version || asksMore ? 'update' : 'published';
+  return e.version !== def.version || asksMore(def, e) ? 'update' : 'published';
+}
+
+/**
+ * This build asks for more than was approved: a permission the approved version didn't ask for,
+ * or a web address it was granted `app.internet` without.
+ */
+function asksMore(def: AppManifest, e: MiniappCatalogEntry): boolean {
+  if (requestedOf(def).some((p) => !e.requested.includes(p))) return true;
+  if (!e.granted.includes('app.internet')) return false;
+  const approved = e.hosts ?? [];
+  return (def.hosts ?? []).some((h) => !approved.includes(h));
 }
 
 /** May run at all (it is in the Store). */
@@ -116,7 +126,7 @@ export function needsReview(def: AppManifest, state: MiniappState | undefined): 
   if (!e) return true;
   if (e.status === 'unpublished') return false;
   if (e.decidedVersion !== def.version) return true;
-  return e.status === 'published' && requestedOf(def).some((p) => !e.requested.includes(p));
+  return e.status === 'published' && asksMore(def, e);
 }
 
 /**

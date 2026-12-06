@@ -61,6 +61,11 @@ export interface MiniappManifest<T = unknown> {
   required?: MiniappPermission[];
   /** Optional: permissions asked only when the feature using them is first used. */
   askWhenUsed?: MiniappPermission[];
+  /**
+   * With `app.internet`: the host names it talks to (`api.example.com`), approved in Review.
+   * Nothing else on the internet answers it.
+   */
+  hosts?: string[];
   /** What it keeps in its data, in a sentence (the Store's "Data" section). */
   dataUse?: string;
   icon: MiniappIconSpec;

@@ -18,6 +18,9 @@ the contract between the host and an app. The map of all miniapp docs is
      `srcdoc`): the site's styles with the Latin fonts inlined, then the frame runtime and the
      app's script, inline. Its Content-Security-Policy is `default-src 'none'` with inline
      scripts and styles and `data:`/`blob:` pictures, media and fonts: **no network at all**.
+     An app granted `app.internet` reaches the hosts approved for it in Review only through the
+     bridge and the server (`gateway/internet`, [PERMISSIONS.md](PERMISSIONS.md), "The
+     internet"), never from its frame.
   3. **The bridge** (`frame/FrameHost.tsx`, frame side `sdk/frame/`): everything the app reaches
      is a `postMessage` the site answers. The site takes a message only from that frame's window
      with origin `null`, and **the app's id is the frame's, never what a message says**. It sends
@@ -50,6 +53,8 @@ the contract between the host and an app. The map of all miniapp docs is
   drawn) or after a short wait. Badges and live icons last worked out are kept on the device
   with the query cache and shown at once; their hidden frames start when the page is idle and
   stay three minutes after nothing shows the app.
+- **No forms:** the sandbox has no `allow-forms`, so a `<form>` never submits (not even to
+  run its `onSubmit`); apps use buttons and Enter key handlers.
 - **Places a frame is shown:** an app's screen (`AppWindow`, filling the screen under the title
   bar, or all of it full screen; the frame scrolls by itself), its widget (sized to its content),
   Settings on top of another app (the permission controller), a reviewer's trial run, and hidden
