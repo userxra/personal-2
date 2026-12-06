@@ -12,7 +12,8 @@ import { MiniappContext, type MiniappPlaceLink, type MiniappSummary } from './sd
 import type { MiniappDefinition } from './sdk/types';
 import { SettingsLayer, settingsReady } from './SettingsLayer';
 
-const lookup = (id: string): MiniappSummary | null => {
+/** What the site knows of an app in this build (`system.apps`' names and icons). */
+export const lookup = (id: string): MiniappSummary | null => {
   const d = miniappById(id);
   return d
     ? {
@@ -49,10 +50,13 @@ export function pathOf(to: MiniappPlaceLink): string | null {
 }
 
 /** What the site may open an app for: `kind:id`, or `kind:id:p1+p2` (Settings' requests). */
-const OPENED = /^[a-z]{1,20}:[a-z0-9-]{1,40}(:[a-z.+]{1,300})?$/;
+const OPENED = /^[a-z]{1,20}:[a-z0-9-]{1,40}(:[a-zA-Z.+]{1,300})?$/;
 
 /** A miniapp crashing shows a note in its own box; the rest of the site keeps working. */
-class Boundary extends Component<{ name: string; children: ReactNode }, { failed: boolean }> {
+export class Boundary extends Component<
+  { name: string; children: ReactNode },
+  { failed: boolean }
+> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };

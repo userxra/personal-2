@@ -22,7 +22,7 @@ type Choice = { template: string } | { file: string } | { image: string };
  * The miniapps screen's background, in two parts: the built-in wallpapers (the site's colours
  * and a few quiet solids), and the owner's own pictures, up to a limit. Everything goes through
  * the toolkit's `useWallpaper` (`system.wallpaper`); the pictures are kept in Documents /
- * Miniapps / wallpaper, managed from here only.
+ * AppData / wallpaper, managed from here only.
  */
 export default function WallpaperApp() {
   const wp = useWallpaper();
@@ -206,7 +206,7 @@ export default function WallpaperApp() {
         <p className="mt-3 text-xs text-ink-faint">
           {room === 0
             ? `That’s the most you can keep (${list.limit}). Delete one to add another.`
-            : 'Pick several at once if you like. They’re kept in Documents › Miniapps › wallpaper, and managed here.'}
+            : 'Pick several at once if you like. They’re kept in Documents › AppData › wallpaper, and managed here.'}
         </p>
         <input
           ref={fileRef}

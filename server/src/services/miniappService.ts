@@ -15,6 +15,8 @@ import * as storage from '../data/storage.js';
 import { AppError, badRequest, notFound } from '../lib/errors.js';
 import {
   MINIAPP_PERMISSION_TIERS,
+  isReservedAppId,
+  kernelAppMay,
   miniappAllowed,
   miniappMay,
   needsConsent,
@@ -76,17 +78,20 @@ export async function getState(ctx: Ctx, canReview = false): Promise<MiniappStat
           ]),
       ),
       ...Object.fromEntries(
-        apps.map((a): [string, MiniappInstall] => [
-          a.id,
-          {
-            enabled: a.enabled || isSystemApp(reviewed[a.id]),
-            onHome: a.onHome,
-            hasData: a.hasData,
-            updatedAt: a.updatedAt,
-            consent: a.consent ?? {},
-            documentScope: a.documentScope ?? { folders: [], files: [] },
-          },
-        ]),
+        // A kernel app's own saved data doesn't make it a miniapp on the screen.
+        apps
+          .filter((a) => !isReservedAppId(a.id))
+          .map((a): [string, MiniappInstall] => [
+            a.id,
+            {
+              enabled: a.enabled || isSystemApp(reviewed[a.id]),
+              onHome: a.onHome,
+              hasData: a.hasData,
+              updatedAt: a.updatedAt,
+              consent: a.consent ?? {},
+              documentScope: a.documentScope ?? { folders: [], files: [] },
+            },
+          ]),
       ),
     },
   };
@@ -101,6 +106,8 @@ export async function requireAllowed(
   appId: string,
   permission: MiniappPermission,
 ): Promise<void> {
+  if (kernelAppMay(appId, permission)) return;
+  if (isReservedAppId(appId)) throw badRequest('Not a miniapp id');
   await requireGrant(appId, permission);
   const [install, reviewed] = await Promise.all([repo.get(uid, appId), catalog()]);
   const entry = reviewed[appId];
@@ -140,6 +147,7 @@ export async function setConsent(
   appId: string,
   decisions: Partial<Record<MiniappPermission, boolean>>,
 ): Promise<MiniappConsent> {
+  if (isReservedAppId(appId)) throw badRequest('A kernel app holds every permission');
   const [install, reviewed] = await Promise.all([repo.get(ctx.userId, appId), catalog()]);
   const entry = reviewed[appId];
   if (isSystemApp(entry)) throw badRequest('A system app holds what review granted it');
@@ -165,6 +173,7 @@ export async function setInstall(
   appId: string,
   patch: { enabled?: boolean; onHome?: boolean },
 ): Promise<void> {
+  if (isReservedAppId(appId)) throw badRequest('Not a miniapp id');
   // Only apps in the Store can be got, and a widget needs its permission. Taking an app off the
   // screen is always possible.
   if (patch.enabled) await requirePublished(appId);
@@ -237,7 +246,7 @@ export async function setLayout(
  * any app (to try an app in review with the data it will find).
  */
 export async function getData(ctx: Ctx, appId: string, canReview = false): Promise<MiniappData> {
-  if (!canReview) await requireGrant(appId, 'app.storage');
+  if (!canReview && !kernelAppMay(appId, 'app.storage')) await requireGrant(appId, 'app.storage');
   const r = await repo.get(ctx.userId, appId);
   return {
     data: r?.json ? (JSON.parse(r.json) as unknown) : null,
@@ -252,7 +261,7 @@ export async function putData(
   data: unknown,
   expectedRev: number | null,
 ): Promise<{ rev: number; updatedAt: string }> {
-  await requireGrant(appId, 'app.storage');
+  if (!kernelAppMay(appId, 'app.storage')) await requireGrant(appId, 'app.storage');
   const json = JSON.stringify(data ?? null);
   if (json.length > MAX_JSON) throw badRequest('This miniapp saved too much data');
   const result = await repo.putData(ctx.userId, appId, json, expectedRev);
@@ -272,7 +281,7 @@ export async function deleteData(ctx: Ctx, appId: string): Promise<void> {
 // ---------------------------------------------------------------- wallpaper
 /**
  * Built-in templates, or pictures of one's own: up to MAX_WALLPAPERS, kept as files in
- * Documents / Miniapps / wallpaper through miniappFileService (resized, re-encoded and stripped
+ * Documents / AppData / wallpaper through miniappFileService (resized, re-encoded and stripped
  * of metadata such as location on upload, with a thumbnail). The first version kept one picture
  * outside Documents (`wallpaperPath`); it stays, listed with the others, until it is deleted.
  */

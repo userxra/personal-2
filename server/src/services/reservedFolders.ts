@@ -45,3 +45,34 @@ export async function ensureReserved(
     throw err;
   }
 }
+
+/**
+ * Managed folders whose default name changed. The owner can't rename a managed folder, so one
+ * still carrying an old default name ("Miniapps", or "Miniapps (2)" beside a hand-made one) is
+ * renamed to the new default the next time the folders are listed, once (a rename only: ids,
+ * contents and the reservation stay as they are).
+ */
+const RENAMED: { key: string; from: RegExp; to: string }[] = [
+  { key: 'miniapps', from: /^Miniapps( \(\d+\))?$/, to: 'AppData' },
+];
+
+/** `all` (every folder of the account) with old default names corrected, and saved. */
+export async function renameOldDefaults(
+  uid: string,
+  all: folders.FolderRecord[],
+): Promise<folders.FolderRecord[]> {
+  const out = [...all];
+  for (const r of RENAMED) {
+    const i = out.findIndex((f) => f.reservedFor === r.key && r.from.test(f.name));
+    if (i < 0) continue;
+    const f = out[i]!;
+    const taken = out.filter((x) => x.parentId === f.parentId && x.id !== f.id).map((x) => x.name);
+    const name = freeName(r.to, taken);
+    const updated = await folders.update(uid, f.id, {
+      name,
+      updatedAt: new Date().toISOString(),
+    });
+    if (updated) out[i] = updated;
+  }
+  return out;
+}

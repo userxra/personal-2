@@ -1,5 +1,6 @@
 import type { ComponentType, LazyExoticComponent } from 'react';
 import type { MiniappPermission } from '../../../../../shared/types';
+import { isKernelAppId } from '../framework/types';
 
 export type { MiniappPermission };
 
@@ -102,8 +103,9 @@ export interface MiniappDefinition<T = unknown> {
 
 /** Declares a miniapp (identity function: it only checks and types the definition). */
 export function defineMiniapp<T>(def: MiniappDefinition<T>): MiniappDefinition<T> {
-  // `review` is the site's own (Review stays outside the apps it judges).
-  if (!/^[a-z][a-z0-9-]{1,39}$/.test(def.id) || def.id === 'review')
+  // `review` is the site's own (Review stays outside the apps it judges); kernel apps' ids are
+  // theirs (client/kernel/).
+  if (!/^[a-z][a-z0-9-]{1,39}$/.test(def.id) || def.id === 'review' || isKernelAppId(def.id))
     throw new Error(`Miniapp id "${def.id}" is not allowed`);
   if (!/^\d+\.\d+\.\d+$/.test(def.version))
     throw new Error(`Miniapp "${def.id}": version must look like 1.0.0`);

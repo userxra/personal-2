@@ -168,7 +168,7 @@ describe('miniapps', () => {
     expect((await b.agent.get('/api/miniapps/apps/teeth/data').expect(200)).body.data).toBeNull();
   });
 
-  it('keeps up to 15 wallpaper pictures in Documents / Miniapps / wallpaper', async () => {
+  it('keeps up to 15 wallpaper pictures in Documents / AppData / wallpaper', async () => {
     systemAppForTest('wallpaper', ['system.wallpaper']);
     const { agent } = await signedUpAgent();
     const W = '/api/miniapps/apps/wallpaper/gateway/wallpaper';
@@ -180,7 +180,7 @@ describe('miniapps', () => {
     const folder = folders.find((f: { id: string }) => f.id === first.folderId);
     expect(folder).toMatchObject({ name: 'wallpaper', reservedFor: 'miniapps:wallpaper' });
     expect(folders.find((f: { id: string }) => f.id === folder.parentId)).toMatchObject({
-      name: 'Miniapps',
+      name: 'AppData',
       reservedFor: 'miniapps',
     });
 

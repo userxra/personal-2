@@ -410,7 +410,7 @@ export function AppDataPage({
         <Group
           note={
             kept?.files
-              ? `Its files are in Documents › Miniapps › ${id}, managed by the app.`
+              ? `Its files are in Documents › AppData › ${id}, managed by the app.`
               : undefined
           }
         >

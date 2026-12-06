@@ -13,7 +13,10 @@
     "skipLibCheck": true,
     "noEmit": true,
     "types": ["vite/client", "vite-plugin-pwa/vanillajs", "node"],
-    "paths": { "@miniapp/sdk": ["./src/features/miniapp-host/sdk/index.ts"] }
+    "paths": {
+      "@miniapp/sdk": ["./src/features/miniapp-host/sdk/index.ts"],
+      "@miniapp/kernel": ["./src/features/miniapp-host/framework/index.ts"]
+    }
   },
-  "include": ["src", "miniapps", "vite.config.ts", "../shared"]
+  "include": ["src", "miniapps", "kernel", "vite.config.ts", "../shared"]
 }

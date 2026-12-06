@@ -1,13 +1,9 @@
 import { ArrowUpLeft } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useBackToClose } from '../../lib/backClose';
-import { cn } from '../../lib/cn';
-import type { Badge } from './badges';
-import { iconLookOf } from './iconLooks';
-import type { IconTile } from './layout';
 import { BadgeDot, type Tone } from './tiles';
-import { MiniappIcon } from './MiniappIcon';
+import { cn, iconLookOf, MiniappIcon, useBackToClose } from '@miniapp/kernel';
+import type { Badge, IconTile } from '@miniapp/kernel';
 
 /** Folder panels on the wallpaper: frosted, a little lighter or darker than what's behind. */
 const PANEL: Record<Tone, string> = {

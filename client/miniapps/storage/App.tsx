@@ -115,7 +115,7 @@ export default function StorageApp() {
           <li>Wallpaper: up to {limits.wallpapers} pictures of your own.</li>
         </ul>
         <p className="mt-3 text-xs text-ink-faint">
-          Sizes and counts only. An app’s files are in Documents › Miniapps, managed by the app;
+          Sizes and counts only. An app’s files are in Documents › AppData, managed by the app;
           delete them from the app or its Store page.
         </p>
       </section>

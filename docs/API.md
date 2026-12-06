@@ -94,7 +94,9 @@ browser (`client/src/lib/vaultCrypto.ts`). The server never sees, logs or indexe
 ### Miniapps
 
 All in `miniapps.routes.ts`. The full model (permissions, gateway, review, system apps):
-[MINIAPPS.md](MINIAPPS.md).
+[miniapps/README.md](miniapps/README.md). Kernel apps (`launcher`, `system-ui`) call the gateway with their own id and hold
+every permission (`kernelAppMay`); review, install and consent refuse their ids (400), and no
+miniapp can manage them (403).
 
 | Route                                                          | Who / permission                      | Does                                            |
 | -------------------------------------------------------------- | ------------------------------------- | ----------------------------------------------- |
@@ -111,7 +113,7 @@ All in `miniapps.routes.ts`. The full model (permissions, gateway, review, syste
 
 Gateway routes (`miniappGatewayService`), each behind one permission; the app must be published,
 granted it, on the owner's screen (system apps always are) and, above the normal tier, allowed by
-the owner (403 `MINIAPP_CONSENT` otherwise; MINIAPPS.md, "The owner's consent"). `?preview=1`: a reviewer's trial
+the owner (403 `MINIAPP_CONSENT` otherwise; miniapps/PERMISSIONS.md, "The owner's consent"). `?preview=1`: a reviewer's trial
 run, reads only.
 
 | Gateway route                                                                                                                                              | Permission                          |
@@ -141,5 +143,5 @@ run, reads only.
    storage allowance); never write to Storage from a new place.
 6. Types in `shared/types.d.ts`; a test in `server/test/` for the new behaviour; the route added
    to this file.
-7. A route meant for miniapps is a gateway route behind a permission (MINIAPPS.md, "Adding a
+7. A route meant for miniapps is a gateway route behind a permission (miniapps/PERMISSIONS.md, "Adding a
    capability"). Ask the owner before adding one.

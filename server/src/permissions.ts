@@ -98,7 +98,7 @@ export const storageQuota = (actor: { role?: Role | null }) =>
 
 /**
  * Folders the site manages for something else (`reservedFor`, see reservedFolders.ts):
- * - containers: `entries`, `entries:<kind>` and `miniapps` (Entries, Journal..., Miniapps);
+ * - containers: `entries`, `entries:<kind>` and `miniapps` (Entries, Journal..., AppData);
  * - owner folders: `<kind>:<entry id>` (an entry's attachments) and `miniapps:<app id>` (a
  *   miniapp's files).
  * Documents shows them but can't change them: no renaming, moving or deleting a managed folder,
@@ -220,7 +220,7 @@ const PERMISSIONS: Record<MiniappPermission, Omit<MiniappPermissionInfo, 'id'>> 
     tier: 'sensitive',
     label: 'Keep files',
     description:
-      'Uploads files (pictures, say) into its own folder in Documents (Miniapps / its id) and reads them back. It sees no other files, and has a size limit.',
+      'Uploads files (pictures, say) into its own folder in Documents (AppData / its id) and reads them back. It sees no other files, and has a size limit.',
   },
   'documents.read': {
     tier: 'sensitive',
@@ -267,7 +267,7 @@ const PERMISSIONS: Record<MiniappPermission, Omit<MiniappPermissionInfo, 'id'>> 
     tier: 'system',
     label: 'Change the wallpaper',
     description:
-      'Sets the miniapps screen’s wallpaper, and keeps its pictures (up to 15) in Documents › Miniapps › wallpaper.',
+      'Sets the miniapps screen’s wallpaper, and keeps its pictures (up to 15) in Documents › AppData › wallpaper.',
   },
   'kernel.permissions': {
     tier: 'kernel',
@@ -338,3 +338,27 @@ export function grantable(
 ): granted is MiniappPermission[] {
   return granted.every((p) => isMiniappPermission(p) && requested.includes(p));
 }
+
+// ---------------------------------------------------------------- kernel apps
+
+/**
+ * Kernel apps (client/kernel/<id>/): the parts of the miniapps framework that are built as apps
+ * (the launcher that draws the miniapps screen, the window around a running app), like a
+ * phone's platform-signed privileged apps (its launcher, its system UI). They come with the
+ * site's own code, are never in the catalog, the Store or Review, have no icon, can't be removed,
+ * and hold every miniapp permission without being asked. This list must match the folders in
+ * client/kernel/ (the client refuses a kernel app that isn't listed here, see its registry).
+ */
+export const KERNEL_APPS: readonly string[] = ['launcher', 'system-ui'];
+
+export const isKernelApp = (appId: string): boolean => KERNEL_APPS.includes(appId);
+
+/** A kernel app holds every permission; a miniapp holds what `miniappAllowed` says. */
+export const kernelAppMay = (appId: string, _permission: MiniappPermission): boolean =>
+  isKernelApp(appId);
+
+/**
+ * Ids no miniapp may take, and that review, the Store, consent and other apps' kernel tools
+ * never act on: the host's own Review, and the kernel apps.
+ */
+export const isReservedAppId = (appId: string): boolean => appId === 'review' || isKernelApp(appId);

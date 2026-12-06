@@ -71,6 +71,15 @@ export function reservedNote(f: Pick<DocumentFolder, 'reservedFor'> | undefined)
 export const byName = (a: string, b: string) =>
   a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
 
+/**
+ * Folders the site manages for a feature (`reservedFor`: entries' attachments, AppData) come
+ * after the owner's own, whatever the sort; only the order changes, they aren't set apart.
+ */
+const managedLast = (
+  a: Pick<DocumentFolder, 'reservedFor'>,
+  b: Pick<DocumentFolder, 'reservedFor'>,
+) => Number(!!a.reservedFor) - Number(!!b.reservedFor);
+
 export function buildTree(folders: DocumentFolder[]): FolderTree {
   const byId = new Map(folders.map((f) => [f.id, f]));
   const kids = new Map<string | null, DocumentFolder[]>();
@@ -79,7 +88,8 @@ export function buildTree(folders: DocumentFolder[]): FolderTree {
     const parent = f.parentId && byId.has(f.parentId) ? f.parentId : null;
     kids.set(parent, [...(kids.get(parent) ?? []), f]);
   }
-  for (const list of kids.values()) list.sort((a, b) => byName(a.name, b.name));
+  for (const list of kids.values())
+    list.sort((a, b) => managedLast(a, b) || byName(a.name, b.name));
 
   const path = (id: string | null) => {
     const out: DocumentFolder[] = [];
@@ -137,6 +147,8 @@ export function sortFiles(files: DocumentFile[], sort: Sort): DocumentFile[] {
 export function sortFolders(folders: DocumentFolder[], sort: Sort): DocumentFolder[] {
   const sign = sort.dir === 'asc' ? 1 : -1;
   return [...folders].sort((a, b) => {
+    const managed = managedLast(a, b);
+    if (managed) return managed;
     if (sort.key === 'added') return sign * a.createdAt.localeCompare(b.createdAt);
     if (sort.key === 'name') return sign * byName(a.name, b.name);
     return byName(a.name, b.name);

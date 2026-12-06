@@ -4,6 +4,45 @@ import prettier from 'eslint-config-prettier';
 import reactHooks from 'eslint-plugin-react-hooks';
 import tseslint from 'typescript-eslint';
 
+/** What an app (miniapp or kernel app) may never touch directly: the network, storage, eval. */
+function sandboxed(use) {
+  const message = `${use} and never this directly.`;
+  return {
+    'no-restricted-globals': [
+      'error',
+      ...[
+        'fetch',
+        'XMLHttpRequest',
+        'WebSocket',
+        'EventSource',
+        'localStorage',
+        'sessionStorage',
+        'indexedDB',
+        'caches',
+        'eval',
+        'importScripts',
+      ].map((name) => ({ name, message })),
+    ],
+    'no-restricted-properties': [
+      'error',
+      ...[
+        ['document', 'cookie'],
+        ['navigator', 'sendBeacon'],
+        ['navigator', 'serviceWorker'],
+        ['window', 'open'],
+        ['window', 'fetch'],
+        ['window', 'localStorage'],
+        ['window', 'sessionStorage'],
+        ['window', 'indexedDB'],
+        ['globalThis', 'fetch'],
+        ['self', 'fetch'],
+      ].map(([object, property]) => ({ object, property, message })),
+    ],
+    'no-new-func': 'error',
+    'no-implied-eval': 'error',
+  };
+}
+
 export default tseslint.config(
   { ignores: ['dist', 'node_modules'] },
   js.configs.recommended,
@@ -38,47 +77,29 @@ export default tseslint.config(
           ],
         },
       ],
-      // It reaches the network, storage and the site only through the toolkit, behind the
-      // permissions a reviewer granted (miniapps/README.md, "Permissions").
-      'no-restricted-globals': [
+      ...sandboxed('Miniapps use the toolkit (@miniapp/sdk)'),
+    },
+  },
+  // Kernel apps (client/kernel/, docs/miniapps/KERNEL.md) are part of the framework: they may
+  // also import the framework's toolkit (@miniapp/kernel) and react-dom, and nothing else of the
+  // site. They reach data through those toolkits too, never directly.
+  {
+    files: ['kernel/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
         'error',
-        ...[
-          'fetch',
-          'XMLHttpRequest',
-          'WebSocket',
-          'EventSource',
-          'localStorage',
-          'sessionStorage',
-          'indexedDB',
-          'caches',
-          'eval',
-          'importScripts',
-        ].map((name) => ({
-          name,
-          message: 'Miniapps use the toolkit (@miniapp/sdk) for data and never this directly.',
-        })),
+        {
+          patterns: [
+            {
+              regex:
+                '^(?!(react(/.*)?|react-dom|lucide-react|@miniapp/sdk|@miniapp/kernel|\\./[^.].*)$)',
+              message:
+                'A kernel app may import only react, react-dom, lucide-react, @miniapp/sdk, @miniapp/kernel and its own files.',
+            },
+          ],
+        },
       ],
-      'no-restricted-properties': [
-        'error',
-        ...[
-          ['document', 'cookie'],
-          ['navigator', 'sendBeacon'],
-          ['navigator', 'serviceWorker'],
-          ['window', 'open'],
-          ['window', 'fetch'],
-          ['window', 'localStorage'],
-          ['window', 'sessionStorage'],
-          ['window', 'indexedDB'],
-          ['globalThis', 'fetch'],
-          ['self', 'fetch'],
-        ].map(([object, property]) => ({
-          object,
-          property,
-          message: 'Miniapps use the toolkit (@miniapp/sdk) and never this directly.',
-        })),
-      ],
-      'no-new-func': 'error',
-      'no-implied-eval': 'error',
+      ...sandboxed('Kernel apps use the toolkits (@miniapp/kernel, @miniapp/sdk)'),
     },
   },
   // …and the site never imports a miniapp's code (the registry finds them by itself).
@@ -90,8 +111,9 @@ export default tseslint.config(
         {
           patterns: [
             {
-              group: ['**/miniapps', '**/miniapps/**'],
-              message: 'The site does not import miniapps; the registry discovers them.',
+              group: ['**/miniapps', '**/miniapps/**', '**/kernel', '**/kernel/**'],
+              message:
+                'The site does not import miniapps or kernel apps; the registries discover them.',
             },
           ],
         },

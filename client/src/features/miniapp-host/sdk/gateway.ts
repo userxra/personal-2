@@ -225,7 +225,7 @@ export interface AppFiles {
 
 /**
  * `app.files`: files of the app's own (pictures, say), kept in the owner's Documents under
- * Miniapps / <app id>. The app sees only these, within the limits in `limits`.
+ * AppData / <app id>. The app sees only these, within the limits in `limits`.
  */
 export function useAppFiles(): AppFiles {
   const { definition, trial } = useMiniapp();

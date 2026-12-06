@@ -14,7 +14,7 @@ shared/   types.d.ts only (API types), imported by relative path from both apps
 
 - Browser talks only to `/api` (Vite proxy in dev, Netlify rewrite in prod). **Firebase is reached from `server/` only.**
 - Server layering: `routes/` (zod validation, no logic) → `services/` (business logic, no Express types) → `data/` (Firestore/Storage only). Authorization lives only in `server/src/permissions.ts`.
-- Miniapps: small optional apps in `client/miniapps/<id>/` (More → Miniapps, Store, Home widgets), separate from the site's code and built only on the toolkit `@miniapp/sdk`. **To create one, follow `client/miniapps/README.md`; do not change `client/src` or the server for it.** An app runs only with the permissions the owner grants in Store → Review (`MINIAPP_PERMISSIONS` in `server/src/permissions.ts`) and, above the normal tier, allows on their account when the app first opens or first needs it (`miniappAllowed`). The platform itself (isolation, permissions, gateway, system apps): `docs/MINIAPPS.md`.
+- Miniapps: small optional apps in `client/miniapps/<id>/` (More → Miniapps, Store, Home widgets), separate from the site's code and built only on the toolkit `@miniapp/sdk`. **To create one, follow `client/miniapps/README.md`; do not change `client/src` or the server for it.** An app runs only with the permissions the owner grants in Store → Review (`MINIAPP_PERMISSIONS` in `server/src/permissions.ts`) and, above the normal tier, allows on their account when the app first opens or first needs it (`miniappAllowed`). The miniapps interface itself (the screen, Home widgets, an app's window) is drawn by **kernel apps** in `client/kernel/<id>/` (built in, no icon, never reviewed, every permission, toolkit `@miniapp/kernel`). The whole platform (layers, isolation, permissions, kernel and system apps, recipes): start at `docs/miniapps/README.md`.
 - Client: `features/<name>/` per area, `components/ui` + `components/shell` shared, `lib/apiFetch.ts` is the only way to call the API, server state in TanStack Query (keys in `lib/keys.ts`), small global state in React Context.
 - Realtime: Server-Sent Events (`/api/events`), tabs ignore their own echoes via `X-Client-Id`.
 - Hosting: backend on Render (`render.yaml`), frontend on Netlify (`netlify.toml`, proxies `/api/*` to Render).
@@ -47,7 +47,7 @@ Run typecheck + lint + test after any change; run build before calling something
 - Never ship an unsolicited design change: keep the calm dark-blue identity, serif + sans type, small radii. See `docs/DESIGN_SYSTEM.md`.
 - Import shared types with `import type` from `shared/types`; server imports use `.js` extensions.
 - When a mutation removes the component that started it, use `mutateAsync().then()`, not `mutate(…, { onSuccess })`.
-- **Miniapps never bypass their permissions.** They reach the site only through `@miniapp/sdk`, and the server only through gateway routes behind a miniapp permission. If an app needs something that has no hook, permission or route, **stop and tell the owner** what is missing and propose it; add it only once they agree (`docs/MINIAPPS.md`, "Adding a capability"). Never import site code into a miniapp, loosen its lint rules, or grant permissions in code.
+- **Miniapps never bypass their permissions.** They reach the site only through `@miniapp/sdk`, and the server only through gateway routes behind a miniapp permission. If an app needs something that has no hook, permission or route, **stop and tell the owner** what is missing and propose it; add it only once they agree (`docs/miniapps/PERMISSIONS.md`, "Adding a capability"; checklists in `docs/miniapps/RECIPES.md`). Never import site code into a miniapp, loosen its lint rules, or grant permissions in code.
 - **Storage:** files are written only through `documentService.uploadDocument` (managed-folder rules and per-role allowances: 5 GB superadmin, 1 GB others, in `STORAGE_QUOTAS`). Folders made by a feature (`reservedFor`) are managed by that feature, never by Documents. Limits are listed in `docs/STORAGE.md`.
 
 ## How to work in this repo
@@ -67,7 +67,8 @@ Start at `docs/README.md`: it lists every doc and which to read for which job.
 - `docs/ARCHITECTURE.md`: data flow, server and client structure, Firestore model.
 - `docs/API.md`: every route, who may call it, error format, rules for adding routes.
 - `docs/STORAGE.md`: files, managed folders, storage areas, every limit and allowance.
-- `docs/MINIAPPS.md`: the miniapp platform (isolation, permissions, gateway, review, system apps).
+- `docs/miniapps/`: the miniapp platform. `README.md` (map, layers, rules), `PLATFORM.md` (isolation, lifecycle, gateway, places), `PERMISSIONS.md` (every permission, consent, adding one), `KERNEL.md` (kernel apps, roles, `@miniapp/kernel`), `SYSTEM_APPS.md`, `RECIPES.md` (step-by-step checklists).
+- `docs/DOCUMENTS_API.md`: using Documents from the browser, another server feature, a miniapp or outside (upload rule, managed folders).
 - `client/miniapps/README.md`: how to build a miniapp (rules, manifest, toolkit, checklist).
 - `docs/FEATURES.md`: what exists, where the code is, known gaps.
 - `docs/DESIGN_SYSTEM.md`: tokens, type, layout frame, UI components.

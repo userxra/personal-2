@@ -27,7 +27,7 @@ export function pictureOf(w: MiniappWallpaper | undefined): { key: string; url: 
   return null;
 }
 
-/** One of the owner's wallpaper pictures (Documents / Miniapps / wallpaper), or its thumbnail. */
+/** One of the owner's wallpaper pictures (Documents / AppData / wallpaper), or its thumbnail. */
 export const wallpaperFileUrl = (id: string, thumb = false) =>
   `${API_BASE}/miniapps/wallpapers/${id}/${thumb ? 'thumb' : 'file'}`;
 

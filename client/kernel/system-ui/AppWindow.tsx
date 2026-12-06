@@ -1,16 +1,18 @@
-import { Link, useParams } from 'react-router-dom';
-import { Page } from '../../components/shell/PageHeader';
-import { Loading } from '../../components/ui/misc';
-import { may, statusOf } from './access';
-import { useMiniappState } from './api';
-import { MiniappFrame } from './Frame';
-import { MiniappIcon } from './MiniappIcon';
-import { miniappById } from './registry';
-import { MiniappRuntime } from './Runtime';
+import {
+  Link,
+  Loading,
+  may,
+  miniappById,
+  MiniappFrame,
+  MiniappIcon,
+  MiniappRuntime,
+  Page,
+  statusOf,
+  useMiniappState,
+} from '@miniapp/kernel';
 
 /** One miniapp, full screen (with the site's navigation around it). */
-export default function MiniappScreen() {
-  const { appId = '' } = useParams();
+export default function AppWindow({ appId }: { appId: string }) {
   const def = miniappById(appId);
   const state = useMiniappState();
 

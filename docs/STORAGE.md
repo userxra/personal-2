@@ -26,7 +26,7 @@ A folder with `reservedFor` is made and owned by a feature, not by the owner. Ke
 | --------------------------- | ----------------------------------------------- | --------- |
 | `entries`, `entries:<kind>` | Entries, Entries / Journal (Writing, Ideas)     | container |
 | `<kind>:<entryId>`          | one entry's attachments (named by the entry id) | owner     |
-| `miniapps`                  | Miniapps (id `miniapps-root`)                   | container |
+| `miniapps`                  | AppData (id `miniapps-root`; was "Miniapps")    | container |
 | `miniapps:<appId>`          | one app's files (id `miniapps-app-<appId>`)     | owner     |
 
 Rules (`permissions.ts`: `folderChangeAllowed`, `fileChangeAllowed`, `isOwnerFolder`), enforced
@@ -43,6 +43,9 @@ by `documentService` and `folderService`:
   `reservedFolders.ts#ensureReserved`, never found by name.
 - Deleting an entry releases its folder (`reservedFor: null`, its files become the owner's own)
   or deletes it with its files, as the owner chose.
+- Managed folders always come after the owner's own folders in lists and sorts (server
+  `listFolders`, client `folderTree.ts` `managedLast`), without a separate group.
+- How a feature stores files through Documents, step by step: [DOCUMENTS_API.md](DOCUMENTS_API.md).
 - The client shows managed items in the `managed` colour with who manages them
   (`features/documents/folderTree.ts`: `managerOf`, `fileManager`).
 
