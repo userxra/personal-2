@@ -128,7 +128,14 @@ export function MobileNav() {
         </div>
       </nav>
 
-      <Dialog open={moreOpen} onClose={() => setMoreOpen(false)} title="More" placement="top">
+      {/* Opens and closes at once, with no motion (the owner's choice). */}
+      <Dialog
+        open={moreOpen}
+        onClose={() => setMoreOpen(false)}
+        title="More"
+        placement="top"
+        animate={false}
+      >
         <nav className="grid grid-cols-1 py-1" aria-label="More sections">
           {secondary.map((item) => {
             const Icon = item.icon;
