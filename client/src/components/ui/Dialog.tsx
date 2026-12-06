@@ -39,6 +39,8 @@ interface DialogProps {
    * Default true; false when its open state is already in the address (`?doc=`...).
    */
   history?: boolean;
+  /** Fades and lifts in and out (default). False: it appears and goes at once. */
+  animate?: boolean;
 }
 
 export function Dialog({
@@ -51,6 +53,7 @@ export function Dialog({
   className,
   initialFocus,
   history = true,
+  animate = true,
 }: DialogProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
@@ -111,7 +114,7 @@ export function Dialog({
   // Opening: the shade fades in and the panel rises into place. `translate`, `scale` and
   // `opacity` only (the panel's own `transform` places it), so it stays smooth.
   useLayoutEffect(() => {
-    if (!open || reducedMotion()) return;
+    if (!open || !animate || reducedMotion()) return;
     backdropRef.current?.animate([{ opacity: 0 }, { opacity: 1 }], {
       duration: 200,
       easing: 'ease-out',
@@ -123,12 +126,12 @@ export function Dialog({
       ],
       { duration: 220, easing: 'cubic-bezier(0.2, 0.9, 0.3, 1)' },
     );
-  }, [open]);
+  }, [open, animate]);
 
   // Closing: the reverse, quicker, then it goes.
   useEffect(() => {
     if (open || !mounted) return;
-    if (reducedMotion() || !panelRef.current) return setMounted(false);
+    if (!animate || reducedMotion() || !panelRef.current) return setMounted(false);
     const opts = { duration: 140, easing: 'ease-in', fill: 'forwards' as const };
     const shade = backdropRef.current?.animate([{ opacity: 1 }, { opacity: 0 }], opts);
     const panel = panelRef.current.animate(
@@ -144,9 +147,10 @@ export function Dialog({
       shade?.cancel();
       panel.cancel();
     };
-  }, [open, mounted]);
+  }, [open, mounted, animate]);
 
-  if (!mounted) return null;
+  // Without the animation it goes the moment it closes, as it always did.
+  if (!mounted || (!open && !animate)) return null;
 
   return createPortal(
     <div className={cn('fixed inset-0 z-50', !open && 'pointer-events-none')}>
