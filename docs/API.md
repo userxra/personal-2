@@ -96,36 +96,36 @@ browser (`client/src/lib/vaultCrypto.ts`). The server never sees, logs or indexe
 All in `miniapps.routes.ts`. The full model (permissions, gateway, review, system apps):
 [MINIAPPS.md](MINIAPPS.md).
 
-| Route                                                                      | Who / permission                      | Does                                            |
-| -------------------------------------------------------------------------- | ------------------------------------- | ----------------------------------------------- |
-| `GET /api/miniapps`                                                        | own                                   | State: installs, settings, catalog, `canReview` |
-| `PUT /api/miniapps/apps/:appId`                                            | own (`onHome` needs `app.widget`)     | On the screen or not, on Home or not            |
-| `PUT /api/miniapps/apps/:appId/permissions`                                | own, app on the screen                | The owner's answers `{ consent: { p: bool } }`  |
-| `PUT /api/miniapps/order`, `PUT /api/miniapps/layout`                      | own                                   | Arrangement of the miniapps screen              |
-| `GET/PUT /api/miniapps/apps/:appId/data`                                   | app granted `app.storage`             | The app's one JSON value (`rev` checked)        |
-| `DELETE /api/miniapps/apps/:appId/data`                                    | own                                   | The owner's "Delete data" (data and files)      |
-| `PUT /api/miniapps/wallpaper`                                              | own                                   | `{template}`, `{file}` or `{image}`             |
-| `GET/POST /api/miniapps/wallpapers`, `DELETE /:id`, `GET /:id/file\|thumb` | own                                   | The owner's wallpaper pictures (at most 15)     |
-| `GET /api/miniapps/wallpaper/:version`                                     | own                                   | The one picture from before (legacy)            |
-| `GET /api/miniapps/permissions`                                            | own                                   | Tiers and every permission, with labels         |
-| `GET /api/miniapps/review`, `POST /api/miniapps/review/:appId`             | `miniapps:review` (admin, superadmin) | Review: publish with grants, reject, take out   |
-| `/api/miniapps/apps/:appId/gateway/*`                                      | the calling app's grants, see below   | Everything beyond an app's own data             |
+| Route                                                          | Who / permission                      | Does                                            |
+| -------------------------------------------------------------- | ------------------------------------- | ----------------------------------------------- |
+| `GET /api/miniapps`                                            | own                                   | State: installs, settings, catalog, `canReview` |
+| `PUT /api/miniapps/apps/:appId`                                | own (`onHome` needs `app.widget`)     | On the screen or not, on Home or not            |
+| `PUT /api/miniapps/order`, `PUT /api/miniapps/layout`          | own                                   | Arrangement of the miniapps screen              |
+| `GET/PUT /api/miniapps/apps/:appId/data`                       | app granted `app.storage`             | The app's one JSON value (`rev` checked)        |
+| `DELETE /api/miniapps/apps/:appId/data`                        | own                                   | The owner's "Delete data" (data and files)      |
+| `GET /api/miniapps/wallpapers/:id/file\|thumb`                 | own                                   | A wallpaper picture, for the screen to draw     |
+| `GET /api/miniapps/wallpaper/:version`                         | own                                   | The one picture from before (legacy)            |
+| `GET /api/miniapps/permissions`                                | own                                   | Tiers and every permission, with labels         |
+| `GET /api/miniapps/review`, `POST /api/miniapps/review/:appId` | `miniapps:review` (admin, superadmin) | Review: publish with grants, reject, take out   |
+| `/api/miniapps/apps/:appId/gateway/*`                          | the calling app's grants, see below   | Everything beyond an app's own data             |
 
 Gateway routes (`miniappGatewayService`), each behind one permission; the app must be published,
 granted it, on the owner's screen (system apps always are) and, above the normal tier, allowed by
 the owner (403 `MINIAPP_CONSENT` otherwise; MINIAPPS.md, "The owner's consent"). `?preview=1`: a reviewer's trial
 run, reads only.
 
-| Gateway route                                                                      | Permission              |
-| ---------------------------------------------------------------------------------- | ----------------------- |
-| `GET profile`                                                                      | `account.profile`       |
-| `GET apps`                                                                         | `system.apps`           |
-| `GET usage/miniapps?from&to`                                                       | `system.usage.miniapps` |
-| `GET storage` (what miniapps keep, nothing else)                                   | `system.storage`        |
-| `GET documents?folder=`, `GET documents/:fileId/file\|thumb` (own files, read only) | `documents.read`        |
-| `GET files`, `POST files`, `GET files/:fileId/file\|thumb`, `DELETE files/:fileId` | `app.files`             |
-| `GET/PUT data/:otherId`                                                            | `kernel.appData`        |
-| `PUT apps/:otherId`, `DELETE apps/:otherId/data`, `PUT apps/:otherId/permissions`  | `kernel.apps`           |
+| Gateway route                                                                                                                                              | Permission                          |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| `GET profile`                                                                                                                                              | `account.profile`                   |
+| `GET apps`                                                                                                                                                 | `system.apps`                       |
+| `GET usage/miniapps?from&to`                                                                                                                               | `system.usage.miniapps`             |
+| `GET storage` (what miniapps keep, nothing else)                                                                                                           | `system.storage`                    |
+| `GET documents?folder=`, `GET documents/:fileId/file\|thumb` (picked, or all own files with `documents.all`; read only)                                    | `documents.read` or `documents.all` |
+| `GET files`, `POST files`, `GET files/:fileId/file\|thumb`, `DELETE files/:fileId`                                                                         | `app.files`                         |
+| `GET/PUT data/:otherId`                                                                                                                                    | `kernel.appData`                    |
+| `PUT apps/:otherId` (`{enabled?, onHome?}`), `DELETE apps/:otherId/data`                                                                                   | `kernel.apps`                       |
+| `PUT apps/:otherId/permissions` (`{consent}`), `PUT apps/:otherId/documents` (`{folders, files}`)                                                          | `kernel.permissions`                |
+| `GET/PUT wallpaper`, `POST wallpaper/pictures`, `DELETE wallpaper/pictures/:id`, `GET wallpaper/pictures/:id/file\|thumb`, `GET wallpaper/legacy/:version` | `system.wallpaper`                  |
 
 ## Rules for routes
 

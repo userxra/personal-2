@@ -12,12 +12,15 @@ import {
   useMiniappUsage,
   useOpenPlace,
   usePermissionInfo,
+  usePermissionManager,
   useToast,
   type Glyph,
   type MiniappListItem,
   type MiniappPermission,
+  type MiniappPermissionInfo,
 } from '@miniapp/sdk';
 import { AppIcon } from './AppIcon';
+import { SpecialDialog, Switch } from './AskPage';
 import { formatDuration, isAppPlace } from './logic';
 import { Group, PageHead, Row, type AppList, type Nav, type Storage } from './nav';
 
@@ -92,9 +95,11 @@ export function AppPage({
   const { definition } = useMiniapp();
   const go = useOpenPlace();
   const manager = useAppManager();
+  const permissions = usePermissionManager();
   const confirm = useConfirm();
   const info = usePermissionInfo();
   const { busy, run } = useRun();
+  const [special, setSpecial] = useState<MiniappPermissionInfo | null>(null);
   const app = list.data?.find((a) => a.id === id);
   const kept = storage.data?.apps.find((a) => a.id === id);
   const time = useTimeUsed(id);
@@ -124,6 +129,9 @@ export function AppPage({
   const keptBytes = kept ? kept.dataBytes + kept.fileBytes : null;
 
   const setAnswer = async (p: MiniappPermission, on: boolean) => {
+    // Special access warns first, and waits before it can be allowed.
+    const pi = labelOf(p);
+    if (on && pi?.special) return setSpecial(pi);
     if (!on && app.about?.required.includes(p)) {
       const ok = await confirm({
         title: `Turn off “${labelOf(p)?.label ?? p}”?`,
@@ -132,8 +140,12 @@ export function AppPage({
       });
       if (!ok) return;
     }
-    await run(() => manager.setPermission(app.id, p, on), on ? 'Allowed' : 'Not allowed any more');
+    await run(
+      () => permissions.setPermission(app.id, p, on),
+      on ? 'Allowed' : 'Not allowed any more',
+    );
   };
+  const picked = app.documentScope.folders.length + app.documentScope.files.length;
 
   const setOnScreen = async (on: boolean) => {
     if (!on) {
@@ -240,8 +252,11 @@ export function AppPage({
           {app.granted.length ? (
             app.granted.map((p) => {
               const tier = labelOf(p)?.tier;
-              const answerable = !!tier && tier !== 'normal' && !app.system && app.installed;
+              const answerable =
+                !!tier && tier !== 'normal' && !app.system && app.installed && !permissions.denied;
               const answer = app.consent[p];
+              // Reading files you pick: what was picked, and a way to change it.
+              const picker = p === 'documents.read' && answerable;
               return (
                 <Row
                   key={p}
@@ -256,14 +271,26 @@ export function AppPage({
                     </>
                   }
                   value={
-                    answerable ? (
-                      <Toggle
-                        on={answer === 'granted'}
-                        label={`Allow ${labelOf(p)?.label ?? p}`}
-                        note={answer === undefined ? 'Not asked' : undefined}
-                        disabled={!canManage || busy}
-                        onChange={(on) => void setAnswer(p, on)}
-                      />
+                    picker ? (
+                      <button
+                        type="button"
+                        onClick={() => nav.open({ kind: 'pick', id: app.id })}
+                        className="rounded border border-line-strong px-2.5 py-1 text-xs text-ink hover:bg-surface-2"
+                      >
+                        {answer === 'granted' ? `${picked} picked · Change` : 'Choose'}
+                      </button>
+                    ) : answerable ? (
+                      <span className="flex flex-col items-end gap-1">
+                        <Switch
+                          on={answer === 'granted'}
+                          label={`Allow ${labelOf(p)?.label ?? p}`}
+                          disabled={!canManage || busy}
+                          onChange={(on) => void setAnswer(p, on)}
+                        />
+                        {answer === undefined && (
+                          <span className="text-2xs text-ink-faint">Not asked</span>
+                        )}
+                      </span>
                     ) : undefined
                   }
                 />
@@ -282,6 +309,18 @@ export function AppPage({
           </Group>
         )}
       </div>
+      {special && (
+        <SpecialDialog
+          app={app}
+          info={special}
+          onCancel={() => setSpecial(null)}
+          onAllow={() => {
+            const p = special.id;
+            setSpecial(null);
+            void run(() => permissions.setPermission(app.id, p, true), 'Allowed');
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -292,47 +331,6 @@ function askLabel(app: MiniappListItem, p: MiniappPermission, tier: string) {
   if (app.about?.required.includes(p)) return 'Needed to work';
   if (app.about?.askWhenUsed.includes(p)) return 'Asked when used';
   return 'Asked at first launch';
-}
-
-/** The owner's yes or no to a permission. */
-function Toggle({
-  on,
-  label,
-  note,
-  disabled,
-  onChange,
-}: {
-  on: boolean;
-  label: string;
-  note?: string;
-  disabled?: boolean;
-  onChange: (on: boolean) => void;
-}) {
-  return (
-    <span className="flex flex-col items-end gap-1">
-      <button
-        type="button"
-        role="switch"
-        aria-checked={on}
-        aria-label={label}
-        disabled={disabled}
-        onClick={() => onChange(!on)}
-        className={cn(
-          'relative inline-flex h-6 w-10 shrink-0 items-center rounded-full border transition-colors disabled:opacity-50',
-          on ? 'border-accent-strong bg-accent-strong' : 'border-line-strong bg-surface-2',
-        )}
-      >
-        <span
-          aria-hidden
-          className={cn(
-            'absolute h-[1.125rem] w-[1.125rem] rounded-full transition-transform',
-            on ? 'translate-x-[1.125rem] bg-accent-ink' : 'translate-x-[0.1875rem] bg-ink-faint',
-          )}
-        />
-      </button>
-      {note && <span className="text-2xs text-ink-faint">{note}</span>}
-    </span>
-  );
 }
 
 /** A big button with a glyph over its label, as at the bottom of a phone's App info. */

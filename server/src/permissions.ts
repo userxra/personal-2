@@ -180,7 +180,8 @@ export const MINIAPP_TIERS: Record<
   kernel: {
     rank: 3,
     label: 'Kernel',
-    description: 'Reaches into other apps and changes them. Total access within miniapps.',
+    description:
+      'Reaches into other apps and changes them, or reads all your files. Total access within miniapps.',
   },
 };
 
@@ -223,9 +224,9 @@ const PERMISSIONS: Record<MiniappPermission, Omit<MiniappPermissionInfo, 'id'>> 
   },
   'documents.read': {
     tier: 'sensitive',
-    label: 'Read your Documents',
+    label: 'Read files you choose',
     description:
-      'Lists your own files and folders in Documents and opens them, to read only. It never changes, adds or deletes anything, and never sees miniapps’ or entries’ managed folders, or the vault.',
+      'Reads only the folders and files you pick for it in Documents, to read only. Nothing else in Documents, and never miniapps’ or entries’ folders, or the vault.',
   },
   'account.profile': {
     tier: 'sensitive',
@@ -253,7 +254,26 @@ const PERMISSIONS: Record<MiniappPermission, Omit<MiniappPermissionInfo, 'id'>> 
     tier: 'kernel',
     label: 'Manage other apps',
     description:
-      'Adds and removes other miniapps from your screen, deletes their saved data and files, and changes what you allowed them.',
+      'Adds and removes other miniapps from your screen, shows their widgets on Home, and deletes their saved data and files.',
+  },
+  'documents.all': {
+    tier: 'kernel',
+    special: true,
+    label: 'Read all your files',
+    description:
+      'Every file and folder of your own in Documents, now and later, to read only. Not miniapps’ or entries’ folders, nor the vault. Like a phone’s “all files access”.',
+  },
+  'system.wallpaper': {
+    tier: 'system',
+    label: 'Change the wallpaper',
+    description:
+      'Sets the miniapps screen’s wallpaper, and keeps its pictures (up to 15) in Documents › Miniapps › wallpaper.',
+  },
+  'kernel.permissions': {
+    tier: 'kernel',
+    label: 'Change what apps may do',
+    description:
+      'Turns other miniapps’ permissions on or off for you, and changes which of your files they may read.',
   },
   'kernel.appData': {
     tier: 'kernel',

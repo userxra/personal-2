@@ -1170,7 +1170,9 @@ export interface MiniappFiles {
  * miniapps) and everything inside them are never listed.
  */
 export interface MiniappDocuments {
-  /** The folder listed (null: the top level). */
+  /** `all`: every own file (`documents.all`); `picked`: only what the owner picked. */
+  scope: 'all' | 'picked';
+  /** The folder listed (null: the top level, or for `picked` everything picked). */
   folder: { id: string; name: string } | null;
   /** From the top level down to `folder`'s parent. */
   path: { id: string; name: string }[];
@@ -1226,6 +1228,14 @@ export interface MiniappInstall {
    * (normal ones need no answer). Cleared when the app is taken off the screen.
    */
   consent: MiniappConsent;
+  /** What the owner picked for it to read with `documents.read` (ids of their own items). */
+  documentScope: MiniappDocumentScope;
+}
+
+/** Folders (with everything inside them) and single files an app may read. */
+export interface MiniappDocumentScope {
+  folders: string[];
+  files: string[];
 }
 
 /** The owner's answer per permission; a permission with no answer hasn't been asked yet. */
@@ -1265,7 +1275,10 @@ export type MiniappPermission =
   | 'system.storage'
   | 'kernel.appData'
   | 'kernel.apps'
-  | 'documents.read';
+  | 'kernel.permissions'
+  | 'documents.read'
+  | 'documents.all'
+  | 'system.wallpaper';
 
 export type MiniappPermissionTier = 'normal' | 'sensitive' | 'system' | 'kernel';
 
@@ -1276,6 +1289,11 @@ export interface MiniappPermissionInfo {
   label: string;
   /** What granting it allows, in a sentence or two. */
   description: string;
+  /**
+   * Special access (`documents.all`): turning it on asks once more, with a warning and a short
+   * wait before Allow can be pressed.
+   */
+  special?: boolean;
 }
 
 /**

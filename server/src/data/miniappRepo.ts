@@ -1,5 +1,9 @@
 import { db } from '../config/firebase.js';
-import type { MiniappConsent, MiniappSettings } from '../../../shared/types.js';
+import type {
+  MiniappConsent,
+  MiniappDocumentScope,
+  MiniappSettings,
+} from '../../../shared/types.js';
 
 /**
  * Miniapps (client/miniapps/): the server knows nothing about any particular app. Each app gets
@@ -17,6 +21,8 @@ export interface MiniappRecord {
   dataUpdatedAt: string | null;
   /** The owner's answers about its permissions (see MiniappInstall.consent). */
   consent: MiniappConsent;
+  /** What the owner picked for it to read (`documents.read`). */
+  documentScope: MiniappDocumentScope;
 }
 
 export type StoredSettings = MiniappSettings & { wallpaperPath: string | null };
@@ -34,6 +40,7 @@ const toRecord = (id: string, d: FirebaseFirestore.DocumentData): MiniappRecord 
   updatedAt: d.updatedAt,
   dataUpdatedAt: d.dataUpdatedAt ?? null,
   consent: d.consent ?? {},
+  documentScope: { folders: d.documentScope?.folders ?? [], files: d.documentScope?.files ?? [] },
 });
 
 export async function getSettings(uid: string): Promise<Partial<StoredSettings>> {
@@ -49,7 +56,16 @@ export async function listApps(
   uid: string,
 ): Promise<(Omit<MiniappRecord, 'json'> & { hasData: boolean })[]> {
   const snap = await col(uid)
-    .select('enabled', 'onHome', 'rev', 'updatedAt', 'dataUpdatedAt', 'hasData', 'consent')
+    .select(
+      'enabled',
+      'onHome',
+      'rev',
+      'updatedAt',
+      'dataUpdatedAt',
+      'hasData',
+      'consent',
+      'documentScope',
+    )
     .get();
   return snap.docs.map((d) => ({
     ...toRecord(d.id, d.data()),
@@ -83,6 +99,20 @@ export async function setConsent(
     .set(
       { consent, updatedAt: new Date().toISOString() },
       { mergeFields: ['consent', 'updatedAt'] },
+    );
+}
+
+/** Replaces what the owner picked for the app to read. */
+export async function setDocumentScope(
+  uid: string,
+  appId: string,
+  documentScope: MiniappDocumentScope,
+): Promise<void> {
+  await col(uid)
+    .doc(appId)
+    .set(
+      { documentScope, updatedAt: new Date().toISOString() },
+      { mergeFields: ['documentScope', 'updatedAt'] },
     );
 }
 

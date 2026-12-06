@@ -87,6 +87,8 @@ const NEEDS: Record<string, MiniappPermission> = {
   useStorageInfo: 'system.storage',
   useAppManager: 'kernel.apps',
   useDocuments: 'documents.read',
+  usePermissionManager: 'kernel.permissions',
+  useWallpaper: 'system.wallpaper',
 };
 
 /** Paths of an app's files, relative to its folder. */
@@ -182,6 +184,11 @@ export async function inspect(def: MiniappDefinition): Promise<Inspection> {
   const asked = new Set(Object.keys(def.permissions) as MiniappPermission[]);
   const uses = new Map<MiniappPermission, string>();
   for (const name of toolkit) if (NEEDS[name]) uses.set(NEEDS[name]!, `uses ${name}`);
+  // Documents are read with what was picked, or with all files (either one will do).
+  if (uses.has('documents.read') && !asked.has('documents.read') && asked.has('documents.all')) {
+    uses.delete('documents.read');
+    uses.set('documents.all', 'uses useDocuments');
+  }
   if (def.Widget) uses.set('app.widget', 'has a widget');
   if (def.badge) uses.set('app.badge', 'has a badge');
   if (def.liveIcon) uses.set('app.liveIcon', 'has a live icon');

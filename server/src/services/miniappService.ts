@@ -65,7 +65,14 @@ export async function getState(ctx: Ctx, canReview = false): Promise<MiniappStat
           .filter(([, e]) => isSystemApp(e))
           .map(([id, e]): [string, MiniappInstall] => [
             id,
-            { enabled: true, onHome: false, hasData: false, updatedAt: e.reviewedAt, consent: {} },
+            {
+              enabled: true,
+              onHome: false,
+              hasData: false,
+              updatedAt: e.reviewedAt,
+              consent: {},
+              documentScope: { folders: [], files: [] },
+            },
           ]),
       ),
       ...Object.fromEntries(
@@ -77,6 +84,7 @@ export async function getState(ctx: Ctx, canReview = false): Promise<MiniappStat
             hasData: a.hasData,
             updatedAt: a.updatedAt,
             consent: a.consent ?? {},
+            documentScope: a.documentScope ?? { folders: [], files: [] },
           },
         ]),
       ),
@@ -109,10 +117,23 @@ export async function requireAllowed(
     );
 }
 
+/** Whether the app may use `permission` for this owner now (as `requireAllowed`, no throw). */
+export async function isAllowed(
+  uid: string,
+  appId: string,
+  permission: MiniappPermission,
+): Promise<boolean> {
+  return requireAllowed(uid, appId, permission).then(
+    () => true,
+    () => false,
+  );
+}
+
 /**
- * The owner's answers about an app's permissions (the first-launch sheet, a prompt when a
- * feature is first used, the Store page, Settings). Only for an app on their screen, only for
- * permissions that need consent and that review granted it. System apps aren't asked.
+ * The owner's answers about an app's permissions, given in Settings (`kernel.permissions`):
+ * when the app is first opened, when a feature first needs one, or on the app's page. Only for
+ * an app on their screen, only for permissions that need consent and that review granted it.
+ * System apps aren't asked.
  */
 export async function setConsent(
   ctx: Ctx,
@@ -131,6 +152,9 @@ export async function setConsent(
     consent[p] = allowed ? 'granted' : 'denied';
   }
   await repo.setConsent(ctx.userId, appId, consent);
+  // A no to reading chosen files forgets what was chosen.
+  if (decisions['documents.read'] === false)
+    await repo.setDocumentScope(ctx.userId, appId, { folders: [], files: [] });
   notifyChange(ctx, 'miniapp', appId);
   return consent;
 }
@@ -151,7 +175,10 @@ export async function setInstall(
   const next = patch.enabled === false ? { ...patch, onHome: false } : patch;
   await repo.setInstall(ctx.userId, appId, next);
   // Taken off the screen, it forgets what the owner allowed: got again, it asks again.
-  if (patch.enabled === false) await repo.setConsent(ctx.userId, appId, {});
+  if (patch.enabled === false) {
+    await repo.setConsent(ctx.userId, appId, {});
+    await repo.setDocumentScope(ctx.userId, appId, { folders: [], files: [] });
+  }
   if (patch.enabled !== undefined) {
     const order = (await repo.getSettings(ctx.userId)).order ?? [];
     const without = order.filter((id) => id !== appId);

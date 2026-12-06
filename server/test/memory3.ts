@@ -465,6 +465,7 @@ export const miniappRepo = {
       dataUpdatedAt: null,
       hasData: false,
       consent: {},
+      documentScope: { folders: [], files: [] },
     };
     miniapps(uid).set(appId, { ...cur, ...patch, updatedAt: new Date().toISOString() });
   },
@@ -472,6 +473,11 @@ export const miniappRepo = {
     await miniappRepo.setInstall(uid, appId, {});
     const cur = miniapps(uid).get(appId)!;
     miniapps(uid).set(appId, { ...cur, consent: clone(consent) });
+  },
+  async setDocumentScope(uid: string, appId: string, scope: MiniappRecord['documentScope']) {
+    await miniappRepo.setInstall(uid, appId, {});
+    const cur = miniapps(uid).get(appId)!;
+    miniapps(uid).set(appId, { ...cur, documentScope: clone(scope) });
   },
   async putData(uid: string, appId: string, json: string, expectedRev: number | null) {
     const cur = miniapps(uid).get(appId);
@@ -488,6 +494,7 @@ export const miniappRepo = {
       updatedAt: at,
       dataUpdatedAt: at,
       consent: cur?.consent ?? {},
+      documentScope: cur?.documentScope ?? { folders: [], files: [] },
     });
     return { status: 'ok' as const, rev: rev + 1, at };
   },

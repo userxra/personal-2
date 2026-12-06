@@ -3,30 +3,40 @@ import type {
   MiniappData,
   MiniappDocuments,
   MiniappFiles,
+  MiniappDocumentScope,
   MiniappPermission,
   MiniappUsage,
+  MiniappWallpaper,
   StorageInfo,
 } from '../../../shared/types.js';
 import * as folderRepo from '../data/folderRepo.js';
 import * as documentRepo from '../data/documentRepo.js';
 import * as repo from '../data/miniappRepo.js';
 import * as users from '../data/userRepo.js';
-import { AppError, notFound } from '../lib/errors.js';
-import type { Ctx } from './context.js';
+import { AppError, badRequest, notFound } from '../lib/errors.js';
+import { notifyChange, type Ctx } from './context.js';
 import { miniappUsage } from './activityService.js';
-import { listDocuments as listOwnDocuments, openDocument } from './documentService.js';
+import { listDocuments as listOwnDocuments, openDocument, toDocument } from './documentService.js';
 import { MAX_DEPTH } from './folderService.js';
 import * as files from './miniappFileService.js';
 import {
   deleteData,
+  deleteWallpaper,
   getData,
+  getState,
+  isAllowed,
   isSystemApp,
+  listWallpapers,
   MAX_JSON,
   MAX_WALLPAPERS,
+  openWallpaper,
+  openWallpaperFile,
   putData,
   requireAllowed,
   setConsent,
   setInstall,
+  setWallpaper,
+  uploadWallpaper,
   WALLPAPER_APP,
 } from './miniappService.js';
 import { catalog } from './miniappReviewService.js';
@@ -62,10 +72,10 @@ export async function profile(ctx: Ctx, caller: Caller) {
 
 /**
  * `system.apps`: what was reviewed, and what is on this account (ids; names are in the app), with
- * the approved version, what it was granted, what the owner allowed, and whether it is a system
- * app.
+ * the approved version, what it asked for and was granted, what the owner allowed and picked,
+ * whether it is a system app, and whether this account reviews apps.
  */
-export async function apps(ctx: Ctx, caller: Caller) {
+export async function apps(ctx: Ctx, caller: Caller, canReview: boolean) {
   await allow(ctx, caller, 'system.apps');
   const [reviewed, installed] = await Promise.all([catalog(), repo.listApps(ctx.userId)]);
   return {
@@ -76,14 +86,19 @@ export async function apps(ctx: Ctx, caller: Caller) {
         id,
         status: entry?.status ?? null,
         version: entry?.version ?? null,
+        decidedVersion: entry?.decidedVersion ?? null,
+        requested: entry?.requested ?? [],
         granted: entry?.granted ?? [],
         system: isSystemApp(entry),
         installed: !!mine?.enabled || isSystemApp(entry),
         hasData: !!mine?.hasData,
         updatedAt: mine?.updatedAt ?? null,
+        onHome: !!mine?.onHome,
         consent: mine?.enabled ? (mine.consent ?? {}) : {},
+        documentScope: mine?.enabled ? mine.documentScope : { folders: [], files: [] },
       };
     }),
+    canReview,
   };
 }
 
@@ -152,7 +167,10 @@ export async function deleteFile(ctx: Ctx, caller: Caller, fileId: string): Prom
   await files.deleteFile(ctx, caller.appId, fileId);
 }
 
-// ---------------------------------------------------------------- documents.read
+// ---------------------------------------------------------------- documents
+
+/** At most this many folders and files can be picked for one app. */
+export const MAX_PICKED = 100;
 
 /**
  * The owner's own folders: not managed, and not inside a managed folder (Entries, Miniapps).
@@ -172,35 +190,95 @@ async function ownFolders(uid: string) {
   return new Map(all.filter((f) => !managed(f)).map((f) => [f.id, f]));
 }
 
-/** `documents.read`: one folder of the owner's own Documents (null: the top level), read only. */
+/**
+ * What the app may read: `all` (`documents.all`: every own file, read only) or `picked`
+ * (`documents.read`: only the folders, with everything inside them, and the files the owner
+ * picked for it in Settings). A reviewer's trial run reads nothing picked.
+ */
+async function documentAccess(ctx: Ctx, caller: Caller) {
+  const own = await ownFolders(ctx.userId);
+  if (!caller.preview && (await isAllowed(ctx.userId, caller.appId, 'documents.all')))
+    return { scope: 'all' as const, own, folders: new Set<string>(), files: new Set<string>() };
+  await allow(ctx, caller, 'documents.read');
+  const picked = caller.preview ? null : (await repo.get(ctx.userId, caller.appId))?.documentScope;
+  return {
+    scope: 'picked' as const,
+    own,
+    folders: new Set((picked?.folders ?? []).filter((id) => own.has(id))),
+    files: new Set(picked?.files ?? []),
+  };
+}
+
+type Access = Awaited<ReturnType<typeof documentAccess>>;
+
+/** The picked folder `folderId` is in (itself or an ancestor), or null. */
+function pickedRoot(a: Access, folderId: string | null): string | null {
+  for (let at = folderId, depth = 0; at && depth <= MAX_DEPTH; depth++) {
+    if (a.folders.has(at)) return at;
+    at = a.own.get(at)?.parentId ?? null;
+  }
+  return null;
+}
+
+const canSeeFolder = (a: Access, folderId: string | null) =>
+  folderId === null
+    ? true
+    : a.own.has(folderId) && (a.scope === 'all' || pickedRoot(a, folderId) !== null);
+
+const canSeeFile = (a: Access, file: { id: string; folderId: string | null }) =>
+  (file.folderId === null || a.own.has(file.folderId)) &&
+  (a.scope === 'all' || a.files.has(file.id) || pickedRoot(a, file.folderId) !== null);
+
+const named = (f: { id: string; name: string }) => ({ id: f.id, name: f.name });
+const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
+
+/**
+ * One folder of the owner's own Documents (null: the top level), read only. With `picked`, the
+ * top level is what was picked, and the path stops at the picked folder.
+ */
 export async function listDocuments(
   ctx: Ctx,
   caller: Caller,
   folderId: string | null,
 ): Promise<MiniappDocuments> {
-  await allow(ctx, caller, 'documents.read');
-  const own = await ownFolders(ctx.userId);
-  const folder = folderId ? own.get(folderId) : null;
-  if (folderId && !folder) throw notFound('No such folder');
-  const { items } = await listOwnDocuments(ctx, { folderId: folderId ?? 'root', limit: 0 });
-  const path: { id: string; name: string }[] = [];
-  for (let at = folder?.parentId ? own.get(folder.parentId) : undefined; at;) {
-    path.unshift({ id: at.id, name: at.name });
-    at = at.parentId ? own.get(at.parentId) : undefined;
-    if (path.length > MAX_DEPTH) break;
+  const a = await documentAccess(ctx, caller);
+  if (!canSeeFolder(a, folderId)) throw notFound('No such folder');
+  if (a.scope === 'picked' && folderId === null) {
+    const records = await documentRepo.getMany(ctx.userId, [...a.files]);
+    return {
+      scope: 'picked',
+      folder: null,
+      path: [],
+      folders: [...a.folders].map((id) => named(a.own.get(id)!)).sort(byName),
+      files: [...records.values()]
+        .filter((r) => canSeeFile(a, r))
+        .map(toDocument)
+        .sort((x, y) => y.createdAt.localeCompare(x.createdAt)),
+    };
   }
+  const folder = folderId ? a.own.get(folderId)! : null;
+  const { items } = await listOwnDocuments(ctx, { folderId: folderId ?? 'root', limit: 0 });
+  const top = a.scope === 'picked' ? pickedRoot(a, folderId) : null;
+  const path: { id: string; name: string }[] = [];
+  if (folder && folder.id !== top)
+    for (let at = folder.parentId ? a.own.get(folder.parentId) : undefined; at;) {
+      path.unshift(named(at));
+      if (at.id === top || path.length > MAX_DEPTH) break;
+      at = at.parentId ? a.own.get(at.parentId) : undefined;
+    }
   return {
-    folder: folder ? { id: folder.id, name: folder.name } : null,
+    scope: a.scope,
+    folder: folder ? named(folder) : null,
     path,
-    folders: [...own.values()]
+    folders: [...a.own.values()]
       .filter((f) => f.parentId === folderId)
-      .map((f) => ({ id: f.id, name: f.name }))
-      .sort((a, b) => a.name.localeCompare(b.name)),
+      .map(named)
+      .sort(byName),
     files: items,
   };
 }
 
-/** `documents.read`: a file's bytes or thumbnail, only from the owner's own folders. */
+/** A file's bytes or thumbnail, only from what the app may read. */
 export async function openDocumentFile(
   ctx: Ctx,
   caller: Caller,
@@ -208,13 +286,12 @@ export async function openDocumentFile(
   which: 'file' | 'thumb',
   range?: { start: number; end?: number },
 ) {
-  await allow(ctx, caller, 'documents.read');
-  const [file, own] = await Promise.all([
+  const [a, file] = await Promise.all([
+    documentAccess(ctx, caller),
     documentRepo.get(ctx.userId, fileId),
-    ownFolders(ctx.userId),
   ]);
-  // A managed file answers like a missing one, so ids can't be probed.
-  if (!file || (file.folderId !== null && !own.has(file.folderId))) throw notFound('No such file');
+  // Out of reach answers like missing, so ids can't be probed.
+  if (!file || !canSeeFile(a, file)) throw notFound('No such file');
   return openDocument(ctx, fileId, which, range);
 }
 
@@ -261,34 +338,133 @@ export async function storageInfo(ctx: Ctx, caller: Caller): Promise<StorageInfo
 
 // ---------------------------------------------------------------- kernel.apps
 
-/** Another app, never the screen's own wallpaper store nor the calling app itself. */
+/** Another app, never the calling app itself; the wallpaper's pictures are not another app's data. */
 function requireOther(caller: Caller, otherId: string) {
-  if (otherId === WALLPAPER_APP || otherId === caller.appId)
+  if (otherId === caller.appId)
     throw new AppError(403, 'MINIAPP_PERMISSION', 'An app can only manage other miniapps');
 }
 
-/** `kernel.apps`: put another app on the screen or take it off (system apps stay). */
-export async function installApp(ctx: Ctx, caller: Caller, otherId: string, enabled: boolean) {
+/**
+ * `kernel.apps`: put another app on the screen or take it off (system apps stay), and show its
+ * widget on Home or not.
+ */
+export async function installApp(
+  ctx: Ctx,
+  caller: Caller,
+  otherId: string,
+  patch: { enabled?: boolean; onHome?: boolean },
+) {
   await allow(ctx, caller, 'kernel.apps', true);
   requireOther(caller, otherId);
-  await setInstall(ctx, otherId, { enabled });
+  await setInstall(ctx, otherId, patch);
 }
 
 /** `kernel.apps`: delete another app's saved data and files. */
 export async function clearApp(ctx: Ctx, caller: Caller, otherId: string) {
   await allow(ctx, caller, 'kernel.apps', true);
   requireOther(caller, otherId);
+  if (otherId === WALLPAPER_APP)
+    throw new AppError(
+      403,
+      'MINIAPP_PERMISSION',
+      'The wallpaper’s pictures are deleted one by one',
+    );
   await deleteData(ctx, otherId);
 }
 
-/** `kernel.apps`: the owner's answer about another app's permission (Settings' App info). */
+// ---------------------------------------------------------------- kernel.permissions
+
+/** `kernel.permissions`: the owner's answer about another app's permissions (Settings). */
 export async function setAppConsent(
   ctx: Ctx,
   caller: Caller,
   otherId: string,
   decisions: Partial<Record<MiniappPermission, boolean>>,
 ) {
-  await allow(ctx, caller, 'kernel.apps', true);
+  await allow(ctx, caller, 'kernel.permissions', true);
   requireOther(caller, otherId);
   return setConsent(ctx, otherId, decisions);
+}
+
+/**
+ * `kernel.permissions`: the folders and files another app may read with `documents.read`.
+ * Only the owner's own (never managed ones); picking anything allows `documents.read`, picking
+ * nothing leaves the answer as it is.
+ */
+export async function setAppDocuments(
+  ctx: Ctx,
+  caller: Caller,
+  otherId: string,
+  scope: MiniappDocumentScope,
+) {
+  await allow(ctx, caller, 'kernel.permissions', true);
+  requireOther(caller, otherId);
+  const folders = [...new Set(scope.folders)];
+  const fileIds = [...new Set(scope.files)];
+  if (folders.length + fileIds.length > MAX_PICKED)
+    throw badRequest(`Pick at most ${MAX_PICKED} folders and files`);
+  const [own, records] = await Promise.all([
+    ownFolders(ctx.userId),
+    documentRepo.getMany(ctx.userId, fileIds),
+  ]);
+  for (const id of folders) if (!own.has(id)) throw notFound('No such folder');
+  for (const id of fileIds) {
+    const f = records.get(id);
+    if (!f || (f.folderId !== null && !own.has(f.folderId))) throw notFound('No such file');
+  }
+  if (folders.length || fileIds.length) await setConsent(ctx, otherId, { 'documents.read': true });
+  else {
+    const install = await repo.get(ctx.userId, otherId);
+    if (!install?.enabled)
+      throw new AppError(403, 'MINIAPP_NOT_INSTALLED', 'This miniapp isn’t on your screen');
+  }
+  await repo.setDocumentScope(ctx.userId, otherId, { folders, files: fileIds });
+  notifyChange(ctx, 'miniapp', otherId);
+}
+
+// ---------------------------------------------------------------- system.wallpaper
+
+/** `system.wallpaper`: the screen's wallpaper and the owner's own pictures for it. */
+export async function wallpapers(ctx: Ctx, caller: Caller) {
+  await allow(ctx, caller, 'system.wallpaper');
+  const [list, state] = await Promise.all([listWallpapers(ctx), getState(ctx)]);
+  return { current: state.settings.wallpaper, ...list };
+}
+
+export async function setScreenWallpaper(ctx: Ctx, caller: Caller, wallpaper: MiniappWallpaper) {
+  await allow(ctx, caller, 'system.wallpaper', true);
+  return setWallpaper(ctx, wallpaper);
+}
+
+/** Checked before an upload's bytes are read. */
+export const checkWallpaper = (ctx: Ctx, caller: Caller) =>
+  allow(ctx, caller, 'system.wallpaper', true);
+
+export async function addWallpaper(
+  ctx: Ctx,
+  caller: Caller,
+  file: { buffer: Buffer; originalname: string; mimetype: string },
+) {
+  await allow(ctx, caller, 'system.wallpaper', true);
+  return uploadWallpaper(ctx, file);
+}
+
+export async function removeWallpaper(ctx: Ctx, caller: Caller, id: string) {
+  await allow(ctx, caller, 'system.wallpaper', true);
+  return deleteWallpaper(ctx, id);
+}
+
+export async function openWallpaperPicture(
+  ctx: Ctx,
+  caller: Caller,
+  id: string,
+  which: 'file' | 'thumb',
+) {
+  await allow(ctx, caller, 'system.wallpaper');
+  return openWallpaperFile(ctx, id, which);
+}
+
+export async function openLegacyWallpaper(ctx: Ctx, caller: Caller, version: string) {
+  await allow(ctx, caller, 'system.wallpaper');
+  return openWallpaper(ctx, version);
 }
