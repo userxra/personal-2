@@ -1,0 +1,31 @@
+{
+  "id": "crypto",
+  "name": "Crypto",
+  "description": "Try what-ifs and follow what you hold in Litecoin, Solana and Gram, live in USD with fees.",
+  "about": [
+    "Now: your buys per coin, in as many positions as you like, valued at live prices with the sell fee taken off.",
+    "What if: put an amount in each coin and name a price it could reach, or start from what you hold.",
+    "All together: move every coin up or down at once and see your total, with the break-even point.",
+    "Bitcoin's price for reference.",
+    "Prices come from CoinMarketCap with your own API key, at most every 5 minutes while the app is open, to stay well inside the free plan."
+  ],
+  "version": "1.0.0",
+  "category": "insights",
+  "author": "Notebook",
+  "permissions": {
+    "app.storage": "Keeps your buys, plans, fees, your CoinMarketCap key and the last prices, so you never type them twice.",
+    "app.internet": "Asks CoinMarketCap for the coins' prices in USD, with your key. Nothing about your holdings is sent.",
+    "app.widget": "A Home card with what you hold is worth now and the profit or loss.",
+    "app.notify": "Says “Buy deleted” with an Undo, and when your key is saved."
+  },
+  "hosts": ["pro-api.coinmarketcap.com"],
+  "dataUse": "Your buys (date, coins, price, fee), positions, what-if amounts and prices, fees per coin, your CoinMarketCap API key, the last prices fetched and how many credits this app used this month.",
+  "icon": {
+    "background": "#0e8f6e",
+    "gradient": ["#25b48c", "#0b6f57"]
+  },
+  "widget": true,
+  "badge": false,
+  "liveIcon": false,
+  "initialData": null
+}

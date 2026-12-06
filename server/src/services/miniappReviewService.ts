@@ -34,6 +34,7 @@ export async function catalog(): Promise<Record<string, MiniappCatalogEntry>> {
         reviewedAt: r.reviewedAt,
         decidedVersion: r.decidedVersion,
         ...(r.system && { system: true }),
+        ...(r.hosts?.length && { hosts: r.hosts }),
       },
     ]),
   );
@@ -90,6 +91,10 @@ export async function decide(
     throw badRequest('Required and asked-when-used permissions must be ones it asks for');
   if (required.some((p) => askWhenUsed.includes(p)))
     throw badRequest('A permission is either required or asked when used, not both');
+  // The web addresses it may reach are approved with `app.internet`, and only with it.
+  const hosts = granted.includes('app.internet') ? [...new Set(input.manifest.hosts ?? [])] : [];
+  if (granted.includes('app.internet') && !hosts.length)
+    throw badRequest('It asks to use the internet but lists no web addresses');
 
   const at = new Date().toISOString();
   const record = await catalogRepo.decide(appId, (current) => {
@@ -124,6 +129,7 @@ export async function decide(
         manifest: input.manifest,
         // Taken from the app's own definition, which the reviewer sees and approves.
         system: !!input.manifest.system,
+        hosts,
       };
     if (input.action === 'reject') {
       // Turning down an update leaves the approved version in the Store as it was.

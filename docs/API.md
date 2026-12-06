@@ -118,18 +118,19 @@ granted it, on the owner's screen (system apps always are) and, above the normal
 the owner (403 `MINIAPP_CONSENT` otherwise; miniapps/PERMISSIONS.md, "The owner's consent"). `?preview=1`: a reviewer's trial
 run, reads only.
 
-| Gateway route                                                                                                                                              | Permission                          |
-| ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
-| `GET profile`                                                                                                                                              | `account.profile`                   |
-| `GET apps`                                                                                                                                                 | `system.apps`                       |
-| `GET usage/miniapps?from&to`                                                                                                                               | `system.usage.miniapps`             |
-| `GET storage` (what miniapps keep, nothing else)                                                                                                           | `system.storage`                    |
-| `GET documents?folder=`, `GET documents/:fileId/file\|thumb` (picked, or all own files with `documents.all`; read only)                                    | `documents.read` or `documents.all` |
-| `GET files`, `POST files`, `GET files/:fileId/file\|thumb`, `DELETE files/:fileId`                                                                         | `app.files`                         |
-| `GET/PUT data/:otherId`                                                                                                                                    | `kernel.appData`                    |
-| `PUT apps/:otherId` (`{enabled?, onHome?}`), `DELETE apps/:otherId/data`                                                                                   | `kernel.apps`                       |
-| `PUT apps/:otherId/permissions` (`{consent}`), `PUT apps/:otherId/documents` (`{folders, files}`)                                                          | `kernel.permissions`                |
-| `GET/PUT wallpaper`, `POST wallpaper/pictures`, `DELETE wallpaper/pictures/:id`, `GET wallpaper/pictures/:id/file\|thumb`, `GET wallpaper/legacy/:version` | `system.wallpaper`                  |
+| Gateway route                                                                                                                                                                                 | Permission                          |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| `GET profile`                                                                                                                                                                                 | `account.profile`                   |
+| `GET apps`                                                                                                                                                                                    | `system.apps`                       |
+| `GET usage/miniapps?from&to`                                                                                                                                                                  | `system.usage.miniapps`             |
+| `GET storage` (what miniapps keep, nothing else)                                                                                                                                              | `system.storage`                    |
+| `GET documents?folder=`, `GET documents/:fileId/file\|thumb` (picked, or all own files with `documents.all`; read only)                                                                       | `documents.read` or `documents.all` |
+| `GET files`, `POST files`, `GET files/:fileId/file\|thumb`, `DELETE files/:fileId`                                                                                                            | `app.files`                         |
+| `GET/PUT data/:otherId`                                                                                                                                                                       | `kernel.appData`                    |
+| `PUT apps/:otherId` (`{enabled?, onHome?}`), `DELETE apps/:otherId/data`                                                                                                                      | `kernel.apps`                       |
+| `PUT apps/:otherId/permissions` (`{consent}`), `PUT apps/:otherId/documents` (`{folders, files}`)                                                                                             | `kernel.permissions`                |
+| `GET/PUT wallpaper`, `POST wallpaper/pictures`, `DELETE wallpaper/pictures/:id`, `GET wallpaper/pictures/:id/file\|thumb`, `GET wallpaper/legacy/:version`                                    | `system.wallpaper`                  |
+| `POST internet` (`{url, method?, headers?, body?}`: one HTTPS request to a host approved for the app, answered `{status, contentType, body}`; 60 a minute; never a trial run or a kernel app) | `app.internet`                      |
 
 ## Rules for routes
 

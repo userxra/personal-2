@@ -42,6 +42,13 @@ export function svgImage(svg: string, color: string, background: string): string
 
 const ID = /^[a-z][a-z0-9-]{1,39}$/;
 
+/** A host an app may list for `app.internet` (as `isInternetHost` on the server). */
+export const isInternetHost = (h: unknown): h is string =>
+  typeof h === 'string' &&
+  h.length <= 253 &&
+  /^(?=.*[a-z])([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(h) &&
+  !/(^|\.)(localhost|local|internal|localdomain|home\.arpa)$/.test(h);
+
 function check(m: MiniappManifest, folder: string): void {
   const fail = (why: string) => {
     throw new Error(`miniapps/${folder}/manifest.json: ${why}`);
@@ -63,6 +70,13 @@ function check(m: MiniappManifest, folder: string): void {
     fail('"required" and "askWhenUsed" must be in "permissions"');
   if (m.required?.some((p) => m.askWhenUsed?.includes(p)))
     fail('a permission is required or askWhenUsed, not both');
+  // Web addresses: listed exactly when it asks to use the internet, public host names only.
+  if ('app.internet' in m.permissions) {
+    if (!Array.isArray(m.hosts) || !m.hosts.length || m.hosts.length > 10)
+      fail('"hosts" must list 1 to 10 host names for "app.internet"');
+    if (!m.hosts?.every(isInternetHost))
+      fail('"hosts" must be lower-case public host names (api.example.com), no ports');
+  } else if (m.hosts !== undefined) fail('"hosts" is only for "app.internet"');
   const i = m.icon;
   if (!i || !isIconColor(i.background)) fail('"icon.background" must be a #hex colour');
   if (i.color !== undefined && !isIconColor(i.color)) fail('"icon.color" must be a #hex colour');

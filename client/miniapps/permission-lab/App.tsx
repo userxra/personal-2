@@ -11,6 +11,7 @@ import {
   useAppManager,
   useAskPermission,
   useDocuments,
+  useInternet,
   useKernel,
   useMiniapp,
   useMiniappList,
@@ -157,6 +158,8 @@ function Trial({ p }: { p: MiniappPermission }) {
       return <TryStorage />;
     case 'app.notify':
       return <TryNotify />;
+    case 'app.internet':
+      return <TryInternet />;
     case 'account.profile':
       return <TryProfile />;
     case 'app.files':
@@ -216,6 +219,21 @@ function TryNotify() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => toast({ message: 'Permission Lab: notifications work' }), []);
   return <>A message was shown at the bottom of the screen.</>;
+}
+
+function TryInternet() {
+  const net = useInternet();
+  const [text, setText] = useState('Asking example.com…');
+  useEffect(() => {
+    if (net.denied) return;
+    net.request('https://example.com/').then(
+      (r) => setText(`example.com answered ${r.status}, ${r.text.length} characters.`),
+      (e: Error) => setText(`Refused: ${e.message}`),
+    );
+    // Once per try.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [net.denied]);
+  return <Out denied={net.denied}>{text}</Out>;
 }
 
 function TryProfile() {

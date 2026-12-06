@@ -8,6 +8,7 @@ import type {
   MiniappDocumentScope,
   MiniappFileLimits,
   MiniappFiles,
+  MiniappInternetResponse,
   MiniappPermission,
   MiniappPermissionInfo,
   MiniappPermissionTier,
@@ -542,4 +543,74 @@ export function useWallpaper(): WallpaperAccess {
     [base, preview],
   );
   return { ...r, choose, upload, remove, urlOf, legacyUrl };
+}
+
+// ---------------------------------------------------------------- app.internet
+
+/** What a web address answered (`useInternet().request`). */
+export interface WebResponse {
+  status: number;
+  /** A 2xx status. */
+  ok: boolean;
+  contentType: string;
+  /** The answer as text (at most 1 MB). */
+  text: string;
+  /** The answer read as JSON (throws if it isn't). */
+  json: <T = unknown>() => T;
+}
+
+export interface WebRequestInit {
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  /** Request headers (an API key, `Accept`...). The connection's own and cookies are refused. */
+  headers?: Record<string, string>;
+  /** A string, or a value sent as JSON. */
+  body?: unknown;
+}
+
+export interface Internet {
+  /** The app wasn't granted `app.internet`. */
+  denied: boolean;
+  /** The host names it may reach (its manifest's `hosts`, as approved in Review). */
+  hosts: string[];
+  /**
+   * One HTTPS request to one of `hosts`, made by the site's server for the app (the frame has no
+   * network of its own). Rejects with an `ApiError` when it isn't allowed or the host can't be
+   * reached; any answer the host gives, errors included, resolves. Nothing is sent in a trial
+   * run in Review. Keep calls few: cache what you get in your data.
+   */
+  request: (url: string, init?: WebRequestInit) => Promise<WebResponse>;
+}
+
+/** `app.internet`: talk to the web addresses the app lists (`hosts` in its manifest). */
+export function useInternet(): Internet {
+  const { definition, trial } = useMiniapp();
+  const allowed = useNeed('app.internet');
+  const hosts = definition.hosts ?? [];
+  const request = useCallback(
+    async (url: string, init: WebRequestInit = {}): Promise<WebResponse> => {
+      if (!allowed) throw new Error('app.internet was not granted');
+      if (trial) throw new Error('A trial run in Review doesn’t use the internet');
+      const headers = { ...init.headers };
+      let body: string | undefined;
+      if (typeof init.body === 'string') body = init.body;
+      else if (init.body !== undefined) {
+        body = JSON.stringify(init.body);
+        if (!Object.keys(headers).some((h) => h.toLowerCase() === 'content-type'))
+          headers['Content-Type'] = 'application/json';
+      }
+      const r = await apiFetch<MiniappInternetResponse>(
+        `/miniapps/apps/${definition.id}/gateway/internet`,
+        { method: 'POST', body: { url, method: init.method ?? 'GET', headers, body } },
+      );
+      return {
+        status: r.status,
+        ok: r.status >= 200 && r.status < 300,
+        contentType: r.contentType,
+        text: r.body,
+        json: <T>() => JSON.parse(r.body) as T,
+      };
+    },
+    [allowed, trial, definition.id],
+  );
+  return { denied: !allowed, hosts, request };
 }

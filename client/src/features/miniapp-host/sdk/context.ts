@@ -19,6 +19,8 @@ export interface MiniappSummary {
   required: MiniappPermission[];
   /** Asked for only when a feature first uses them. */
   askWhenUsed: MiniappPermission[];
+  /** With `app.internet`: the host names it talks to. */
+  hosts: string[];
   dataUse?: string;
   /** It has a widget for Home and the miniapps screen. */
   hasWidget: boolean;

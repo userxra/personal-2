@@ -8,12 +8,13 @@
     "Try: uses it the way an app would, and shows what came back. Nothing is changed or deleted.",
     "The most dangerous ones too: kernel access and reading all your files."
   ],
-  "version": "1.0.0",
+  "version": "1.1.0",
   "category": "tools",
   "author": "Notebook",
   "permissions": {
     "app.storage": "Counts how many times you tried something, to show that saving works.",
     "app.notify": "Tells you what a try found.",
+    "app.internet": "Asks example.com for its page once, to show that only listed web addresses answer.",
     "account.profile": "Shows your name, to show what an app needs at first launch.",
     "app.files": "Lists the files it keeps (it keeps none unless you add one elsewhere).",
     "documents.read": "Lists the files you pick for it, to show the picker.",
@@ -36,6 +37,7 @@
     "kernel.appData",
     "kernel.permissions"
   ],
+  "hosts": ["example.com"],
   "icon": {
     "background": "#7a4fc4",
     "gradient": ["#a57be8", "#6a40b4"]

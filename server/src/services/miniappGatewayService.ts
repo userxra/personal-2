@@ -1,5 +1,6 @@
 import type {
   DocumentFile,
+  MiniappInternetResponse,
   MiniappData,
   MiniappDocuments,
   MiniappFiles,
@@ -14,7 +15,10 @@ import * as documentRepo from '../data/documentRepo.js';
 import * as repo from '../data/miniappRepo.js';
 import * as users from '../data/userRepo.js';
 import { AppError, badRequest, notFound } from '../lib/errors.js';
-import { isReservedAppId } from '../permissions.js';
+import * as catalogRepo from '../data/miniappCatalogRepo.js';
+import { logger } from '../lib/logger.js';
+import { webRequest, WebRequestError } from '../lib/webRequest.js';
+import { isKernelApp, isReservedAppId } from '../permissions.js';
 import { notifyChange, type Ctx } from './context.js';
 import { miniappUsage } from './activityService.js';
 import { listDocuments as listOwnDocuments, openDocument, toDocument } from './documentService.js';
@@ -486,4 +490,75 @@ export async function openWallpaperPicture(
 export async function openLegacyWallpaper(ctx: Ctx, caller: Caller, version: string) {
   await allow(ctx, caller, 'system.wallpaper');
   return openWallpaper(ctx, version);
+}
+
+// ---------------------------------------------------------------- app.internet
+
+/** Request headers an app may not set (the connection's, the site's identity, cookies). */
+const FORBIDDEN_HEADER =
+  /^(host|cookie|cookie2|connection|content-length|transfer-encoding|te|trailer|upgrade|keep-alive|expect|via|forwarded|origin|referer|user-agent|accept-encoding|proxy-.*|sec-.*|x-forwarded-.*|x-real-ip)$/i;
+
+export interface InternetRequest {
+  url: string;
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  headers: Record<string, string>;
+  body?: string;
+}
+
+/**
+ * `app.internet`: one HTTPS request for the app, to a host approved for it in Review (the
+ * catalog's `hosts`), relayed by the server; the app's frame has no network of its own. The
+ * answer comes back as text. Never in a reviewer's trial run, never for a kernel app (no host was
+ * approved for one), never to an address that isn't public (`webRequest`).
+ */
+export async function internet(
+  ctx: Ctx,
+  caller: Caller,
+  input: InternetRequest,
+): Promise<MiniappInternetResponse> {
+  if (caller.preview)
+    throw new AppError(403, 'MINIAPP_PREVIEW', 'A trial run in Review doesn’t use the internet');
+  if (isKernelApp(caller.appId))
+    throw new AppError(403, 'MINIAPP_PERMISSION', 'Kernel apps don’t use the internet');
+  await allow(ctx, caller, 'app.internet');
+  const hosts = (await catalogRepo.get(caller.appId))?.hosts ?? [];
+
+  let url: URL;
+  try {
+    url = new URL(input.url);
+  } catch {
+    throw badRequest('Not a web address');
+  }
+  if (url.protocol !== 'https:') throw badRequest('Only https addresses');
+  if (url.username || url.password) throw badRequest('No credentials in the address');
+  if (url.port && url.port !== '443') throw badRequest('Only the usual https port');
+  const host = url.hostname.toLowerCase();
+  if (!hosts.includes(host))
+    throw new AppError(
+      403,
+      'MINIAPP_HOST',
+      `This miniapp may not reach ${host.slice(0, 100)} (approved: ${hosts.join(', ') || 'none'})`,
+      { host },
+    );
+  const headers: Record<string, string> = {};
+  for (const [name, value] of Object.entries(input.headers)) {
+    if (FORBIDDEN_HEADER.test(name)) throw badRequest(`The header “${name}” can’t be set`);
+    headers[name.toLowerCase()] = value;
+  }
+  if (input.method === 'GET' && input.body !== undefined)
+    throw badRequest('A GET request has no body');
+
+  try {
+    return await webRequest(url, { method: input.method, headers, body: input.body });
+  } catch (err) {
+    if (!(err instanceof WebRequestError)) throw err;
+    // The address (and any key in it) is never logged: only the host and what went wrong.
+    logger.warn({ appId: caller.appId, host, code: err.code }, 'miniapp internet request failed');
+    throw new AppError(
+      err.code === 'NOT_PUBLIC' ? 403 : 502,
+      'MINIAPP_INTERNET',
+      `${host} couldn’t be reached: ${err.message}`,
+      { host, reason: err.code },
+    );
+  }
 }

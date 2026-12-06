@@ -28,6 +28,7 @@ export {
   useAppFiles,
   useAppManager,
   useDocuments,
+  useInternet,
   useKernel,
   useMiniappList,
   useMiniappUsage,
@@ -40,10 +41,14 @@ export type {
   AppDocuments,
   AppFile,
   AppFiles,
+  Internet,
   MiniappListItem,
   Reach,
   WallpaperAccess,
+  WebRequestInit,
+  WebResponse,
 } from './gateway';
+export { ApiError, errorMessage } from './frame/net';
 /** The built-in backgrounds for the miniapps screen (the Wallpaper app). */
 export { WALLPAPERS as WALLPAPER_TEMPLATES } from '../wallpapers';
 export type {
