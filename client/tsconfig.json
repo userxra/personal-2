@@ -10,6 +10,7 @@
     "noFallthroughCasesInSwitch": true,
     "verbatimModuleSyntax": true,
     "isolatedModules": true,
+    "resolveJsonModule": true,
     "skipLibCheck": true,
     "noEmit": true,
     "types": ["vite/client", "vite-plugin-pwa/vanillajs", "node"],
@@ -18,5 +19,5 @@
       "@miniapp/kernel": ["./src/features/miniapp-host/framework/index.ts"]
     }
   },
-  "include": ["src", "miniapps", "kernel", "vite.config.ts", "../shared"]
+  "include": ["src", "miniapps", "kernel", "build", "vite.config.ts", "../shared"]
 }

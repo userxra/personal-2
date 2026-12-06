@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
-import { setAppView } from '../place';
 import { useMiniapp } from './context';
+import { send } from './frame/bridge';
 
 /**
  * Names the part of the app on screen (`'stats'`, `'history'`...), so time in the app is also
@@ -9,11 +9,10 @@ import { useMiniapp } from './context';
  * Only the app's own screen records it (not its widget).
  */
 export function useView(name: string | null) {
-  const { definition, place } = useMiniapp();
-  const id = definition.id;
+  const { place } = useMiniapp();
   useEffect(() => {
     if (place !== 'app' || !name) return;
-    setAppView(id, name);
-    return () => setAppView(id, null);
-  }, [id, place, name]);
+    send('view', { name });
+    return () => send('view', { name: null });
+  }, [place, name]);
 }

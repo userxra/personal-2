@@ -3,7 +3,8 @@
  * phone's privileged apps are built on its framework's hidden APIs. Only kernel apps may import
  * it (lint); miniapps get `@miniapp/sdk` and nothing else. Everything here is the site's own
  * code, exposed as is: what the miniapps area knows (state, layout, badges, wallpaper), how it
- * runs a miniapp (`MiniappRuntime`), and the site's UI pieces the screens are drawn with.
+ * runs a miniapp (`MiniappHost`, in its sandboxed frame), the permission requests' queue, and
+ * the site's UI pieces the screens are drawn with.
  *
  * To give kernel apps something new, export it here (and say so in docs/miniapps/KERNEL.md).
  */
@@ -20,10 +21,18 @@ export * from '../builtins';
 export * from '../launch';
 export * from '../layout';
 export { miniappById, MINIAPPS } from '../registry';
+export type { AppManifest } from '../registry';
 
-// Running miniapps: their runtime (identity, permissions, requests to Settings) and frame.
-export { MiniappRuntime, pathOf } from '../Runtime';
+// Running miniapps, each in its own sandboxed frame, and the window around one.
+export { FrameHost as MiniappHost } from '../frame/FrameHost';
+export type { FrameHostProps as MiniappHostProps } from '../frame/FrameHost';
+export { pathOf } from '../frame/routes';
 export { MiniappFrame } from '../Frame';
+
+// The permission controller: requests waiting for the owner, and Settings shown for them.
+export { usePermissionQueue } from './requests';
+export type { PermissionRequest } from './requests';
+export { SettingsLayer, settingsReady } from '../SettingsLayer';
 
 // Icons and wallpaper.
 export * from '../iconLooks';
@@ -43,3 +52,4 @@ export { errorMessage } from '../../../lib/apiFetch';
 export { useBackToClose } from '../../../lib/backClose';
 export { holdWork, useHoldWork } from '../../../lib/busy';
 export { cn } from '../../../lib/cn';
+export { useNow } from '../sdk/dates';

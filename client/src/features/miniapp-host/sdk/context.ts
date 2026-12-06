@@ -1,11 +1,11 @@
 import { createContext, useContext } from 'react';
 import type { MiniappPermission } from '../../../../../shared/types';
-import type { MiniappCategory, MiniappDefinition, MiniappIconSpec } from './types';
+import type { MiniappCategory, MiniappDefinition, MiniappIconImage } from './types';
 
 /** What the site knows of an app in this build (for `system.apps`). */
 export interface MiniappSummary {
   name: string;
-  icon: MiniappIconSpec;
+  icon: MiniappIconImage;
   description: string;
   /** What it does, a few short lines (the Store page). */
   features: string[];

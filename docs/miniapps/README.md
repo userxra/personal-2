@@ -66,17 +66,20 @@ The miniapps area is modelled on Android. From the bottom up:
 
 | Part                           | Where                                                                                                 |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| Miniapps                       | `client/miniapps/<id>/` (manifest `index.ts`, `App.tsx`, optional `Widget.tsx`)                       |
+| Miniapps                       | `client/miniapps/<id>/` (`manifest.json`, `icon.svg`, code `index.ts`, `App.tsx`, `Widget.tsx`)       |
 | Kernel apps                    | `client/kernel/<id>/` (`index.ts` with `defineKernelApp`, what each role draws)                       |
-| Finding apps at build time     | `miniapp-host/registry.ts` (miniapps), `miniapp-host/framework/registry.ts` (kernel apps, roles)      |
-| Miniapp toolkit                | `miniapp-host/sdk/` (alias `@miniapp/sdk`; `index.ts` lists exports)                                  |
+| Finding apps at build time     | `miniapp-host/registry.ts` (miniapps' manifests and icons), `framework/registry.ts` (kernel apps)     |
+| Kernel app ids                 | `shared/kernelApps.json`, the one list (server `KERNEL_APPS`, client `KERNEL_APP_IDS`)                |
+| Building the frames' code      | `client/build/miniappFrames.ts` (Vite plugin, esbuild; `virtual:miniapp-frames`)                      |
+| Miniapp toolkit (in frames)    | `miniapp-host/sdk/` (alias `@miniapp/sdk`); its bridge and runtime in `sdk/frame/`                    |
 | Kernel toolkit                 | `miniapp-host/framework/index.ts` (alias `@miniapp/kernel`)                                           |
-| Running a miniapp              | `Runtime.tsx` (grants, trial, `go`, `opened`, `ask`, `close`), `Frame.tsx`                            |
-| Running a kernel app           | `framework/KernelRuntime.tsx` (every permission), `framework/RoleHost.tsx` (draws a role's holder)    |
+| Running a miniapp              | `frame/FrameHost.tsx` (the frame and its bridge), `frame/document.ts`, `frame/routes.ts`, `Frame.tsx` |
+| Badges and live icons          | `frame/live.tsx` (hidden frames, `BackgroundFrames` in the shell), `badges.ts`, `MiniappIcon.tsx`     |
+| Running a kernel app           | `framework/RoleHost.tsx` (draws a role's holder, in the site's page)                                  |
 | Routes drawn by kernel apps    | `framework/HomeScreen.tsx` (`/miniapps`), `framework/AppWindow.tsx` (`/miniapps/:appId`), Home page   |
 | The screen's model             | `layout.ts` (tiles, folders, Review's icon), `badges.ts`, `wallpapers.ts`, `launch.ts`                |
 | Status and grants              | `access.ts` (`statusOf`, `grantsOf`, `launchAsk`, `askKindOf`, `needsReview`); `api.ts` `enabledApps` |
-| Asking the owner               | `SettingsLayer.tsx` (Settings opened on top), started by `Runtime.tsx`                                |
+| Asking the owner               | `framework/requests.ts` (the queue), `client/kernel/permission-controller/`, `SettingsLayer.tsx`      |
 | Review                         | `review/ReviewListPage.tsx`, `review/ReviewAppPage.tsx`, `review/inspect.ts` (code report)            |
 | Server: install, data, screen  | `services/miniappService.ts`, `data/miniappRepo.ts`                                                   |
 | Server: review and catalog     | `services/miniappReviewService.ts`, `data/miniappCatalogRepo.ts`                                      |

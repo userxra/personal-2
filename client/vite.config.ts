@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { miniappFrames } from './build/miniappFrames';
 
 /** Identifies this deploy: Netlify's commit, else the local git commit, else the build time. */
 function buildId(): string {
@@ -34,6 +35,8 @@ export default defineConfig({
   },
   plugins: [
     react(),
+    // Miniapps' code, built to run only inside their sandboxed frames.
+    miniappFrames(),
     VitePWA({
       strategies: 'generateSW',
       // A new version waits until the app decides it is safe to switch (lib/appUpdate.ts).
@@ -54,6 +57,8 @@ export default defineConfig({
     }),
   ],
   server: {
+    // The shared list of kernel apps (shared/kernelApps.json) is read by both apps.
+    fs: { allow: ['.', '../shared'] },
     port: 5173,
     strictPort: true,
     proxy: {

@@ -6,6 +6,8 @@ import { useUI } from '../../context/UIContext';
 import { Skeleton, SkeletonText, skeletonWidth } from '../ui/Skeleton';
 import { Page } from './PageHeader';
 import { CaptureDialog } from '../../features/capture/CaptureDialog';
+import { BackgroundFrames } from '../../features/miniapp-host/frame/live';
+import { RoleHost } from '../../features/miniapp-host/framework/RoleHost';
 import { useMiniappPlace } from '../../features/miniapp-host/place';
 import { useActivityTracking } from '../../features/profile/activityTracker';
 import { SearchDialog } from '../../features/search/SearchDialog';
@@ -119,6 +121,9 @@ export function AppShell({ preload }: { preload?: () => void }) {
       <CaptureDialog />
       <SearchDialog />
       <TaskDetailHost />
+      {/* Miniapps: permission requests (Settings on top) and icons' badges, anywhere. */}
+      <RoleHost role="permissionController" />
+      <BackgroundFrames />
     </>
   );
 }

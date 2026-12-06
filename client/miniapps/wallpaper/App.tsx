@@ -1,6 +1,7 @@
 import { Check, ImagePlus, X } from 'lucide-react';
 import { useRef, useState } from 'react';
 import {
+  AppImage,
   Button,
   cn,
   SectionLabel,
@@ -250,12 +251,7 @@ function Picture({
         onClick={onPick}
         className={cn(SWATCH, ring(on), 'bg-surface')}
       >
-        <img
-          src={thumb}
-          alt=""
-          loading="lazy"
-          className="absolute inset-0 h-full w-full object-cover"
-        />
+        <AppImage src={thumb} className="absolute inset-0 h-full w-full object-cover" />
         {on && <Selected />}
       </button>
       <button

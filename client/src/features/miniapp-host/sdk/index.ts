@@ -1,15 +1,21 @@
 /**
- * The miniapp toolkit: everything a miniapp (client/miniapps/<id>/) may use from the site.
- * See client/miniapps/README.md.
+ * The miniapp toolkit: everything a miniapp (client/miniapps/<id>/) may use from the site. It
+ * runs only inside the app's own sandboxed frame, and reaches the site through the bridge
+ * (`frame/`). See client/miniapps/README.md.
  */
 export { defineMiniapp } from './types';
 export type {
   Glyph,
   MiniappCategory,
+  MiniappCode,
   MiniappDefinition,
+  MiniappIconImage,
   MiniappIconSpec,
+  MiniappLiveIcon,
+  MiniappManifest,
   MiniappPermission,
 } from './types';
+export { AppImage, downloadFile, useBlobUrl } from './media';
 export { useAskPermission, useMiniapp, useOpenPlace, usePermission } from './context';
 export type { MiniappPlaceLink, MiniappSummary } from './context';
 export { useAppData } from './data';

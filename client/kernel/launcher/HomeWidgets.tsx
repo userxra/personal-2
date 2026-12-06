@@ -1,23 +1,15 @@
-import {
-  enabledApps,
-  Link,
-  may,
-  MiniappIcon,
-  MiniappRuntime,
-  useMiniappState,
-} from '@miniapp/kernel';
+import { enabledApps, Link, may, MiniappIcon, MiniappHost, useMiniappState } from '@miniapp/kernel';
 
 /** Widgets of the miniapps whose "Widget on Home" is on. Nothing at all when there are none. */
 export default function HomeWidgets() {
   const state = useMiniappState();
   const apps = enabledApps(state.data).filter(
-    (a) => a.Widget && state.data?.apps[a.id]?.onHome && may(a, state.data, 'app.widget'),
+    (a) => a.widget && state.data?.apps[a.id]?.onHome && may(a, state.data, 'app.widget'),
   );
   if (!apps.length) return null;
   return (
     <section aria-label="Widgets" className="space-y-3">
       {apps.map((a) => {
-        const Widget = a.Widget!;
         return (
           <div key={a.id} className="rounded-md border border-line bg-surface">
             <Link
@@ -28,9 +20,7 @@ export default function HomeWidgets() {
               {a.name}
             </Link>
             <div className="p-3">
-              <MiniappRuntime definition={a} place="widget">
-                <Widget />
-              </MiniappRuntime>
+              <MiniappHost app={a} place="widget" layout="widget" />
             </div>
           </div>
         );

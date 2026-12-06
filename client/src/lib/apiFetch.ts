@@ -117,3 +117,35 @@ export function errorMessage(err: unknown, fallback = 'Something went wrong. Try
   if (err instanceof ApiError || err instanceof NetworkError) return err.message;
   return fallback;
 }
+
+/**
+ * A file's bytes from the API (signed in, refreshing the session once on a 401), for code that
+ * hands them on: the miniapp frames' pictures and files (`miniapp-host/frame`).
+ */
+export async function apiBytes(
+  path: string,
+  query?: Query,
+  retried = false,
+): Promise<{ bytes: ArrayBuffer; type: string }> {
+  let res: Response;
+  try {
+    res = await fetch(buildUrl(path, query), {
+      credentials: 'include',
+      headers: { 'X-Client-Id': CLIENT_ID },
+    });
+  } catch {
+    throw new NetworkError();
+  }
+  if (res.status === 401 && !retried && (await refreshSession()))
+    return apiBytes(path, query, true);
+  if (!res.ok) {
+    const err = (await res.json().catch(() => null)) as ApiErrorBody | null;
+    throw new ApiError(
+      res.status,
+      err?.error.code ?? 'UNKNOWN',
+      err?.error.message ?? res.statusText,
+      err?.error.details,
+    );
+  }
+  return { bytes: await res.arrayBuffer(), type: res.headers.get('Content-Type') ?? '' };
+}

@@ -2,7 +2,10 @@
 
 Small, optional apps that live on the **Miniapps** screen (More → Miniapps), are switched on and
 off in its **Store**, and can show a **widget on Home**. They are separate from the website's own
-code: the site finds them by itself, and a miniapp can only use the toolkit `@miniapp/sdk`.
+code: the site finds them by itself, and a miniapp can only use the toolkit `@miniapp/sdk`. Each
+app runs in its own **sandboxed frame**: an iframe with an origin of its own, no network, no
+cookies and no storage. The toolkit reaches the site for it, through messages the site checks
+against the app's permissions.
 
 This file is the recipe. To make a new miniapp, follow it; nothing outside this folder needs to
 change. How the platform works underneath (isolation, every permission, the gateway, review,
@@ -16,15 +19,18 @@ It is added only once they agree (`docs/miniapps/PERMISSIONS.md`, "Adding a capa
 ## Rules
 
 - One folder per app: `client/miniapps/<id>/`. The folder name is the app's `id`: lower-case
-  letters, digits and dashes (`water`, `mood-log`). Not `review`, `launcher` or `system-ui` (the host's and the kernel apps'). **Never rename it**
+  letters, digits and dashes (`water`, `mood-log`). Not `review` or a kernel app's id
+  (`shared/kernelApps.json`). **Never rename it**
   once used: the app's saved data is stored under its id.
 - A miniapp may import **only**: `react`, `lucide-react`, `@miniapp/sdk`, and its own files
   (`./something`). Lint fails on anything else (the site's code, other miniapps, other packages).
   The site never imports a miniapp either.
 - It may not use `fetch`, `XMLHttpRequest`, `WebSocket`, `localStorage`, `sessionStorage`,
-  `indexedDB`, cookies, `eval` or `window.open` (lint fails): data and anything outside the app
-  come only through the toolkit, behind its permissions.
-- It declares its `version`, `category`, `author` and every permission it needs, with a reason,
+  `indexedDB`, cookies, `eval` or `window.open` (lint fails), and in its frame none of them would
+  work anyway: data and anything outside the app come only through the toolkit, behind its
+  permissions. Pictures and files come as sources shown with `<AppImage>` or `useBlobUrl`, never
+  as web addresses.
+- Its `manifest.json` declares its `version`, `category`, `author` and every permission it needs, with a reason,
   and, above the normal tier, when the owner is asked for each (`required`, `askWhenUsed`: see
   "Asking the owner").
   It reaches the Store only once the owner approves it in **Store → Review** (see "Permissions").
@@ -36,12 +42,13 @@ It is added only once they agree (`docs/miniapps/PERMISSIONS.md`, "Adding a capa
   may be a detailed illustration with shading, light and effects (Brush's Molar).
 - The icon should look like a real phone app's: a clear, confident colour (or a two-colour
   `gradient`, top left to bottom right) and a large, bold glyph. No shadows or bevels: the
-  framework draws the squircle and nothing else. A custom glyph looks best as a filled white
-  shape with cut-outs drawn in `var(--icon-bg)` (the icon's colour), like Brush's tooth and the
-  built-in Store icon; a white icon with a full-colour picture works too (the Wallpaper icon).
-  See `src/features/miniapp-host/builtins.tsx`. A lucide line icon works but looks plainer. A
-  mascot app can instead fill the icon with a whole picture (`fill: true`) on one flat colour,
-  like Brush.
+  framework draws the squircle and nothing else. The picture is `icon.svg`: it looks best as a
+  filled shape in `currentColor` (the manifest's `icon.color`, default white) with cut-outs drawn
+  in `var(--icon-bg)` (the icon's colour), like Brush's tooth and the Store icon; a white icon
+  with a full-colour picture works too (the Wallpaper icon). A lucide icon's SVG works but looks
+  plainer. A mascot app can instead fill the icon with a whole picture (`"fill": true`) on one
+  flat colour, like Brush. The SVG is shown as an image: no scripts, no external files, no CSS
+  variables other than those two.
 - Keep it simple and small. Style with Tailwind classes and the site's colour tokens (`bg-surface`,
   `border-line`, `text-ink`, `text-ink-muted`, `text-ink-faint`, `text-accent`, `bg-ok/10`,
   `text-bad`…), so it works in dark and light mode. An app may have its own accent colours.
@@ -52,17 +59,64 @@ It is added only once they agree (`docs/miniapps/PERMISSIONS.md`, "Adding a capa
 
 ```
 client/miniapps/<id>/
-  index.ts     the manifest (required)
-  App.tsx      the app's screen (required)
-  Widget.tsx   a small Home widget (optional)
-  ...          anything else it needs (logic.ts, components)
+  manifest.json  what the app is and asks for (required): plain data, read without running it
+  icon.svg       its icon's picture (required)
+  index.ts       its code: defineMiniapp({ App, Widget?, badge?, liveIcon?, merge? }) (required)
+  App.tsx        the app's screen (required)
+  Widget.tsx     a small Home widget (optional)
+  ...            anything else it needs (logic.ts, components)
 ```
+
+The site reads only `manifest.json` and `icon.svg` (for the screen, the Store, Settings, Review).
+The code (`index.ts` and everything it imports) is built into a script of its own and runs only
+inside the app's frame (`client/build/miniappFrames.ts`).
+
+### `manifest.json`
+
+```json
+{
+  "id": "water",
+  "name": "Water",
+  "description": "Count glasses of water each day.",
+  "about": ["A tap per glass.", "Your days at a glance."],
+  "version": "1.0.0",
+  "category": "health",
+  "author": "Notebook",
+  "permissions": {
+    "app.storage": "Keeps how many glasses you drank each day.",
+    "app.widget": "A Home card with today’s glasses.",
+    "app.badge": "A dot when today is under eight glasses."
+  },
+  "dataUse": "The number of glasses per day. Nothing else.",
+  "icon": { "background": "#2f7fd8", "gradient": ["#5fb0ff", "#2a6fd0"] },
+  "widget": true,
+  "badge": true,
+  "liveIcon": false,
+  "initialData": { "days": {} }
+}
+```
+
+- `id` = the folder name. `name`: one or two short words (under the icon). `description`: one
+  sentence. `about` (optional): points for its Store page.
+- `version`: raise it with every change; a new version goes back to Review.
+- `category`: `health`, `productivity`, `learning`, `insights`, `tools` or `fun`.
+- `permissions`: everything it needs, each with the reason the reviewer and the Store show.
+  Optional: `required` (above the normal tier, what it can't work without, asked at first
+  launch) and `askWhenUsed` (asked only when a feature first uses it).
+- `system: true` only for apps that come with the site (Storage, Settings).
+- `icon`: `background` (a `#hex` colour, also `var(--icon-bg)` in `icon.svg`), optional
+  `gradient` (two `#hex`), `color` (the picture's `currentColor`, default white), `fill`.
+- `fullScreen` (optional), and `widget`, `badge`, `liveIcon`: whether its code has a `Widget`,
+  `badge` or `liveIcon` (the site uses these flags; it never looks into the code).
+- `initialData`: what the app starts with before anything is saved (`null` for none).
+
+The site checks the manifest when it loads (`client/src/features/miniapp-host/registry.ts`) and
+refuses a wrong one.
 
 ### `index.ts`
 
 ```ts
 import { lazy } from 'react';
-import { Droplet } from 'lucide-react';
 import { dayKey, defineMiniapp } from '@miniapp/sdk';
 
 export interface WaterData {
@@ -70,33 +124,10 @@ export interface WaterData {
 }
 
 export default defineMiniapp<WaterData>({
-  id: 'water', // = folder name
-  name: 'Water', // under the icon: one or two short words
-  description: 'Count glasses of water each day.', // one sentence, under its name in the Store
-  about: ['A tap per glass.', 'Your days at a glance.'], // optional: points for its Store page
-  version: '1.0.0', // raise it with every change: a new version goes back to Review
-  category: 'health', // health, productivity, learning, insights, tools or fun
-  author: 'Notebook',
-  // system: true, // only for apps that come with the site (Storage, Settings): pre-installed, can't be removed
-  permissions: {
-    // everything it needs, each with the reason the reviewer and the Store show
-    'app.storage': 'Keeps how many glasses you drank each day.',
-    'app.widget': 'A Home card with today’s glasses.',
-    'app.badge': 'A dot when today is under eight glasses.',
-  },
-  // required: ['system.apps'], // optional: above the normal tier, what it can't work without (asked at first launch)
-  // askWhenUsed: ['documents.read'], // optional: asked only when a feature first uses it, never at launch
-  dataUse: 'The number of glasses per day. Nothing else.', // optional: the Store's "Data"
-  icon: {
-    glyph: Droplet, // a lucide icon, or an SVG component ({ className, strokeWidth })
-    background: '#2f7fd8', // the icon's colour (also var(--icon-bg) in a custom glyph)
-    gradient: ['#5fb0ff', '#2a6fd0'], // optional, top left to bottom right
-    // color: '#fff',       // glyph colour, default white
-  },
   App: lazy(() => import('./App')),
-  Widget: lazy(() => import('./Widget')), // optional
-  initialData: { days: {} }, // what the app starts with before anything is saved
-  badge: (d, now) => ((d.days[dayKey(now)] ?? 0) < 8 ? 1 : 0), // optional red badge on the icon
+  Widget: lazy(() => import('./Widget')), // with "widget": true
+  badge: (d, now) => ((d.days[dayKey(now)] ?? 0) < 8 ? 1 : 0), // with "badge": true
+  // liveIcon: (d, now) => ({ background: '#...' }), // with "liveIcon": true
   // merge: (server, local) => ..., // optional, see "Data"
 });
 ```
@@ -132,39 +163,40 @@ export default function WaterApp() {
 ```
 
 (Import types from `./index` only with `import type`, or keep them in a separate `logic.ts`, as
-the `teeth` app does, so the manifest stays small.)
+the `teeth` app does.)
 
 ## The toolkit: `@miniapp/sdk`
 
-| Export                                                                     | Needs                               | What it is                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| -------------------------------------------------------------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `defineMiniapp(def)`                                                       |                                     | Declares the app (the manifest's default export).                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `useAppData<T>()`                                                          | `app.storage`                       | `{ data, update, isLoading, isSaving, error }`: the app's own data, synced to the account. `update(fn)` changes it at once and saves it in the background. Without the permission: `initialData`, nothing saved.                                                                                                                                                                                                                                                                                                        |
-| `useMiniapp()`                                                             |                                     | `{ definition, place, open, grants, reviewed, trial, opened, ask, close }`: `place` is `'app'` or `'widget'`; `open()` opens the app's screen (from a widget); `grants` is what it may do now (granted in review and allowed by the owner), `reviewed` what review granted; `trial` is a reviewer's trial run (nothing is saved); `opened` is what the site opened it for (`app:<id>`, and for Settings `ask:<id>:<p1>+<p2>` or `pick:<id>`), else null; `close` is set only for Settings opened on top of another app. |
-| `usePermission(p)`                                                         |                                     | Whether the app holds a permission, to leave out what it may not do.                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `useAskPermission()`                                                       |                                     | `ask(p \| p[])`: Settings opens on top, on those permissions; resolves `true` once all are allowed. Call it from a tap. Hooks below also ask by themselves, once per opening, when they need one.                                                                                                                                                                                                                                                                                                                       |
-| `useView(name)`                                                            |                                     | Names the part of the app on screen (`'stats'`), so time is recorded per part.                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `useNow(everyMs?)`                                                         |                                     | The current time, re-rendering each minute (and when the app comes back to the screen).                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `dayKey(date?, startHour?)`                                                |                                     | `YYYY-MM-DD` of a moment. With `startHour` 3, 00:00 to 02:59 still counts as the day before.                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `addDays(key, n)`, `dateOf(key)`                                           |                                     | Day arithmetic on `YYYY-MM-DD` keys.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `Glyph`, `MiniappIconSpec`, `MiniappPermission`, `MiniappCategory` (types) |                                     | An icon picture component; the shape of `icon`; permission and category names.                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `useStatusBarColor(colour)`                                                | `app.fullScreen`                    | Colours the phone's status bar while the component shows (for a full-screen app's coloured top).                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `useToast()`                                                               | `app.notify`                        | `toast({ message, tone?: 'error', action?: { label, onClick } })`.                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `useAccountProfile()`                                                      | `account.profile`                   | `{ data: { displayName, memberSince }, isLoading, error, denied }`.                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `useMiniappList()`                                                         | `system.apps`                       | Every miniapp: id, name, icon, `about` (its manifest summary), review status and versions, what it asked for and was granted, what the owner allowed (`consent`) and picked (`documentScope`), installed, on Home, has data; plus `canReview`.                                                                                                                                                                                                                                                                          |
-| `useMiniappUsage({ from, to })`                                            | `system.usage.miniapps`             | Time in the miniapps area by place (`screen`, `store`, `store:<id>`, `wallpaper`, `review`, `app:<id>`, `app:<id>:<view>`), per day (at most 400 days) and all time.                                                                                                                                                                                                                                                                                                                                                    |
-| `useKernel()`                                                              | `kernel.appData`                    | `readAppData(id)`, `writeAppData(id, data, rev)`: any app's data.                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `useAppFiles()`                                                            | `app.files`                         | `{ files, used, allUsed, limits, upload(file), remove(id), urlOf(id, { thumb?, download? }), denied }`: the app's own files in Documents / AppData / <app id>. Uploads past the limits are refused.                                                                                                                                                                                                                                                                                                                     |
-| `useStorageInfo()`                                                         | `system.storage`                    | What miniapps keep: all together and each app's data and files, with the limits. Nothing outside miniapps.                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `useDocuments()`                                                           | `documents.read` or `documents.all` | `{ allowed, scope, pick(), request(), list(folderId?), urlOf(id, { thumb?, download? }) }`: with `documents.read` only what the owner picked in Settings (`pick()` opens the picker); with `documents.all` every own file. Read only, never managed folders. `list` asks first if needed. Meant for `askWhenUsed`.                                                                                                                                                                                                      |
-| `useAppManager()`                                                          | `kernel.apps`                       | `setInstalled(id, on)`, `setOnHome(id, on)`, `clearApp(id)` (data and files) for other apps; never itself or a system app's place.                                                                                                                                                                                                                                                                                                                                                                                      |
-| `usePermissionManager()`                                                   | `kernel.permissions`                | `setPermission(id, p, on)`, `setPermissions(id, { p: on })`, `setDocumentScope(id, { folders, files })`: the owner's answers for other apps (Settings). Never itself.                                                                                                                                                                                                                                                                                                                                                   |
-| `useWallpaper()`                                                           | `system.wallpaper`                  | `{ data: { current, items, legacy, limit }, choose(c), upload(file), remove(id), urlOf(id, { thumb? }), legacyUrl(v) }`, and `WALLPAPER_TEMPLATES`: the screen's wallpaper (the Wallpaper app).                                                                                                                                                                                                                                                                                                                         |
-| `usePermissionInfo()`                                                      |                                     | Every permission with its label, description and tier (`MiniappPermissionInfo`, `MiniappPermissionTier`).                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `useOpenPlace()`                                                           |                                     | `go('home' \| 'store' \| 'wallpaper' \| 'review' \| 'app:<id>' \| 'store:<id>' \| 'info:<id>' \| 'review:<id>')`: sends the owner elsewhere in the miniapps area (nothing in a trial run).                                                                                                                                                                                                                                                                                                                              |
-| `useBackToClose(open, onClose)`                                            |                                     | The phone's Back closes something the app shows on top (a sheet, a page in a stack).                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `useConfirm()`, `formatBytes(n)`                                           |                                     | The site's confirm dialog (`await confirm({ title, message, confirmLabel, danger })`); sizes as text.                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `Button`, `IconButton`, `Card`, `SectionLabel`, `cn`                       |                                     | The site's button and card styles, a section heading, class joining.                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Export                                                                                         | Needs                               | What it is                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ---------------------------------------------------------------------------------------------- | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `defineMiniapp(code)`                                                                          |                                     | Declares the app's code (`index.ts`'s default export).                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `useAppData<T>()`                                                                              | `app.storage`                       | `{ data, update, isLoading, isSaving, error }`: the app's own data, synced to the account. `update(fn)` changes it at once and saves it in the background. Without the permission: `initialData`, nothing saved.                                                                                                                                                                                                                                                                                                        |
+| `useMiniapp()`                                                                                 |                                     | `{ definition, place, open, grants, reviewed, trial, opened, ask, close }`: `place` is `'app'` or `'widget'`; `open()` opens the app's screen (from a widget); `grants` is what it may do now (granted in review and allowed by the owner), `reviewed` what review granted; `trial` is a reviewer's trial run (nothing is saved); `opened` is what the site opened it for (`app:<id>`, and for Settings `ask:<id>:<p1>+<p2>` or `pick:<id>`), else null; `close` is set only for Settings opened on top of another app. |
+| `usePermission(p)`                                                                             |                                     | Whether the app holds a permission, to leave out what it may not do.                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `useAskPermission()`                                                                           |                                     | `ask(p \| p[])`: Settings opens on top, on those permissions; resolves `true` once all are allowed. Call it from a tap. Hooks below also ask by themselves, once per opening, when they need one.                                                                                                                                                                                                                                                                                                                       |
+| `useView(name)`                                                                                |                                     | Names the part of the app on screen (`'stats'`), so time is recorded per part.                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `useNow(everyMs?)`                                                                             |                                     | The current time, re-rendering each minute (and when the app comes back to the screen).                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `dayKey(date?, startHour?)`                                                                    |                                     | `YYYY-MM-DD` of a moment. With `startHour` 3, 00:00 to 02:59 still counts as the day before.                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `addDays(key, n)`, `dateOf(key)`                                                               |                                     | Day arithmetic on `YYYY-MM-DD` keys.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `Glyph`, `MiniappIconImage`, `MiniappManifest`, `MiniappPermission`, `MiniappCategory` (types) |                                     | A live icon's picture component; another app's icon (`<img src={icon.image}>`); the manifest; permission and category names.                                                                                                                                                                                                                                                                                                                                                                                            |
+| `useStatusBarColor(colour)`                                                                    | `app.fullScreen`                    | Colours the phone's status bar while the component shows (for a full-screen app's coloured top).                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `useToast()`                                                                                   | `app.notify`                        | `toast({ message, tone?: 'error', action?: { label, onClick } })`.                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `useAccountProfile()`                                                                          | `account.profile`                   | `{ data: { displayName, memberSince }, isLoading, error, denied }`.                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `useMiniappList()`                                                                             | `system.apps`                       | Every miniapp: id, name, icon, `about` (its manifest summary), review status and versions, what it asked for and was granted, what the owner allowed (`consent`) and picked (`documentScope`), installed, on Home, has data; plus `canReview`.                                                                                                                                                                                                                                                                          |
+| `useMiniappUsage({ from, to })`                                                                | `system.usage.miniapps`             | Time in the miniapps area by place (`screen`, `store`, `store:<id>`, `wallpaper`, `review`, `app:<id>`, `app:<id>:<view>`), per day (at most 400 days) and all time.                                                                                                                                                                                                                                                                                                                                                    |
+| `useKernel()`                                                                                  | `kernel.appData`                    | `readAppData(id)`, `writeAppData(id, data, rev)`: any app's data.                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `useAppFiles()`                                                                                | `app.files`                         | `{ files, used, allUsed, limits, upload(file), remove(id), urlOf(id, { thumb?, download? }), denied }`: the app's own files in Documents / AppData / <app id>. Uploads past the limits are refused.                                                                                                                                                                                                                                                                                                                     |
+| `useStorageInfo()`                                                                             | `system.storage`                    | What miniapps keep: all together and each app's data and files, with the limits. Nothing outside miniapps.                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `useDocuments()`                                                                               | `documents.read` or `documents.all` | `{ allowed, scope, pick(), request(), list(folderId?), urlOf(id, { thumb?, download? }) }`: with `documents.read` only what the owner picked in Settings (`pick()` opens the picker); with `documents.all` every own file. Read only, never managed folders. `list` asks first if needed. Meant for `askWhenUsed`.                                                                                                                                                                                                      |
+| `useAppManager()`                                                                              | `kernel.apps`                       | `setInstalled(id, on)`, `setOnHome(id, on)`, `clearApp(id)` (data and files) for other apps; never itself or a system app's place.                                                                                                                                                                                                                                                                                                                                                                                      |
+| `usePermissionManager()`                                                                       | `kernel.permissions`                | `setPermission(id, p, on)`, `setPermissions(id, { p: on })`, `setDocumentScope(id, { folders, files })`: the owner's answers for other apps (Settings). Never itself.                                                                                                                                                                                                                                                                                                                                                   |
+| `useWallpaper()`                                                                               | `system.wallpaper`                  | `{ data: { current, items, legacy, limit }, choose(c), upload(file), remove(id), urlOf(id, { thumb? }), legacyUrl(v) }`, and `WALLPAPER_TEMPLATES`: the screen's wallpaper (the Wallpaper app).                                                                                                                                                                                                                                                                                                                         |
+| `usePermissionInfo()`                                                                          |                                     | Every permission with its label, description and tier (`MiniappPermissionInfo`, `MiniappPermissionTier`).                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `useOpenPlace()`                                                                               |                                     | `go('home' \| 'store' \| 'wallpaper' \| 'review' \| 'app:<id>' \| 'store:<id>' \| 'info:<id>' \| 'review:<id>')`: sends the owner elsewhere in the miniapps area (nothing in a trial run).                                                                                                                                                                                                                                                                                                                              |
+| `AppImage`, `useBlobUrl(src)`, `downloadFile(src)`                                             |                                     | Shows a picture from a source the hooks' `urlOf` gives (`<AppImage src={urlOf(id)} />`), a `blob:` address for one (`<video>`), or saves a file. The site reads the bytes for the app.                                                                                                                                                                                                                                                                                                                                  |
+| `useBackToClose(open, onClose)`                                                                |                                     | The phone's Back closes something the app shows on top (a sheet, a page in a stack).                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `useConfirm()`, `formatBytes(n)`                                                               |                                     | The site's confirm dialog (`await confirm({ title, message, confirmLabel, danger })`); sizes as text.                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `Button`, `IconButton`, `Card`, `SectionLabel`, `cn`                                           |                                     | The site's button and card styles, a section heading, class joining.                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 The `use...` hooks that reach beyond the app return `{ data, isLoading, error, denied }`; without
 the permission they say `denied: true`; if review granted it but the owner hasn't allowed it,
@@ -231,19 +263,23 @@ ticked; a changed app keeps running as approved until its update is decided. Tak
 the Store hides it everywhere but keeps its data and place, so publishing it again brings it back
 as it was.
 
-Miniapps run in the site's own page: the permissions hold for honest apps, and the server checks
-everything it holds. Read the code of anything asking for more than the normal tier.
+Each miniapp runs in its own sandboxed frame, so its permissions hold even against an app that
+tries to get round them: it can reach only what the site's bridge lets it, and the server checks
+every permission again. What an app is allowed to read, it could still try to send away (by
+loading another page in its own frame, which stops it): read the code of anything asking for more
+than the normal tier.
 
 ## Badge
 
 `badge(data, now)` (optional) puts a red badge on the icon: a number (things waiting), `true` (a
 dot), or 0 / false / null for none. It is worked out from the app's saved data whenever the
-miniapps screen shows (folders add up their apps' badges), so keep it quick and pure. Badge only
+miniapps screen shows (folders add up their apps' badges), in a hidden frame of the app's own, so
+keep it quick and pure. Set `"badge": true` in the manifest. Badge only
 what is actually due (Brush: brushes due today and not logged).
 
 ## Full screen
 
-`fullScreen: true` (optional) shows the app's screen without the title bar and back link: the app
+`"fullScreen": true` in the manifest (optional) shows the app's screen without the title bar and back link: the app
 draws its own top from the very top of the page (clear the phone's status bar with `pt-safe`;
 leave the page's 16px side margin with `-mx-4` for edge-to-edge colour). `useStatusBarColor(colour)`
 colours the phone's status bar while the screen shows, so a coloured top reaches the very top;
@@ -251,22 +287,23 @@ it goes back to the site's colour afterwards. Brush uses both.
 
 ## Live icon
 
-`liveIcon(data, now)` (optional) changes the icon with the app's data: return the parts of `icon`
-to change (`glyph`, `background`, ...), or null for the usual icon. It runs wherever the icon
-shows, from the same cached data as the badge, so keep it quick and pure. Return the same glyph
-component for the same picture (create them once and keep them in a `Map`), or the icon remounts
-on every change. `fill: true` draws the glyph as a whole picture, edge to edge, cut to the
-squircle. Brush uses both: Molar's face, in his current form and mood, on that form's colour.
+`liveIcon(data, now)` (optional, `"liveIcon": true`) changes the icon with the app's data: return
+the parts to change (`glyph`, an SVG component drawn in place of `icon.svg`; `background`,
+`gradient`, `color` as `#hex`; `fill`), or null for the usual icon. It runs in the app's hidden
+frame, from the same data as the badge, so keep it quick and pure; the frame draws the glyph and
+the site shows it as an image (no scripts, nothing loaded). `fill: true` draws it as a whole
+picture, edge to edge, cut to the squircle. Brush uses both: Molar's face, in his current form
+and mood, on that form's colour.
 
 ## Data
 
-- Each app has **one** JSON value (`initialData`'s shape), up to about 300 KB. It is saved to the
+- Each app has **one** JSON value (the manifest's `initialData` shape), up to about 300 KB. It is saved to the
   owner's account and is the same on every device. Store what you need, not derived numbers
   (compute streaks and totals from the data).
 - Always update with a function of the previous value: `update((d) => ({ ...d, x: d.x + 1 }))`.
   If another device saved meanwhile, the framework applies the same function again on top of
   that, so nothing is lost.
-- Changes made offline are kept on the device and saved when the connection returns. If the app
+- Changes made offline are kept on the device (the site keeps them for the app) and saved when the connection returns. If the app
   can combine its data with newer data from another device (lists, day maps), give
   `merge(server, local)`; otherwise this device's data wins.
 - If the shape must change later, keep reading the old shape (or add a `v` field and convert).
@@ -276,8 +313,10 @@ squircle. Brush uses both: Molar's face, in his current form and mood, on that f
 
 ## Checklist
 
-1. Create the folder and files above, with `version`, `category`, `author` and `permissions`
-   (and `required` / `askWhenUsed` for what needs them, above the normal tier).
+1. Create the folder and files above: `manifest.json` with `version`, `category`, `author` and
+   `permissions` (and `required` / `askWhenUsed` for what needs them, above the normal tier),
+   `icon.svg`, and `index.ts`. Keep `widget`, `badge` and `liveIcon` true exactly when the code
+   has them.
 2. `npm run typecheck`, `npm run lint`, `npm run build` (from the repository root).
 3. Open More → Miniapps → Store → Review, try it, grant its permissions and publish it.
 4. In the Store, press **Get**, open the app and answer its permission sheet; tick "Widget on

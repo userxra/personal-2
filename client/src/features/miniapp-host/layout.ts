@@ -2,7 +2,7 @@ import type { MiniappFolder, MiniappState } from '../../../../shared/types';
 import { may, needsReview } from './access';
 import { enabledApps, installedApps } from './api';
 import { MINIAPPS, miniappById } from './registry';
-import type { MiniappDefinition } from './sdk/types';
+import type { AppManifest } from './registry';
 
 /**
  * The miniapps screen's tiles, in order: app icons (the Store and Wallpaper are system apps),
@@ -11,12 +11,12 @@ import type { MiniappDefinition } from './sdk/types';
  * `widget:<app id>`, `widget:clock`; a folder's contents are in `settings.folders`.
  */
 export type IconTile =
-  | { key: string; kind: 'app'; app: MiniappDefinition }
+  | { key: string; kind: 'app'; app: AppManifest }
   | { key: 'review'; kind: 'builtin'; waiting: number };
 
 /** The system apps kept last on a screen never arranged (as the built-in icons were). */
 const LAST = ['store', 'wallpaper'];
-const lastly = (apps: MiniappDefinition[]) => [
+const lastly = (apps: AppManifest[]) => [
   ...apps.filter((a) => !LAST.includes(a.id)),
   ...LAST.flatMap((id) => apps.filter((a) => a.id === id)),
 ];
@@ -28,7 +28,7 @@ export const waitingForReview = (state: MiniappState | undefined) =>
 export type Tile =
   | IconTile
   | { key: string; kind: 'folder'; id: string; name: string; items: IconTile[] }
-  | { key: string; kind: 'widget'; app: MiniappDefinition }
+  | { key: string; kind: 'widget'; app: AppManifest }
   | { key: 'widget:clock'; kind: 'clock' };
 
 export type Folders = Record<string, MiniappFolder>;
@@ -39,7 +39,7 @@ export const folderKey = (id: string) => `folder:${id}`;
 export const isIcon = (t: Tile): t is IconTile => t.kind === 'app' || t.kind === 'builtin';
 
 /** Before anything is arranged: the clock, each app's widget, then the icons. */
-function defaultKeys(apps: MiniappDefinition[], hasWidget: (a: MiniappDefinition) => boolean) {
+function defaultKeys(apps: AppManifest[], hasWidget: (a: AppManifest) => boolean) {
   return [
     CLOCK_KEY,
     ...apps.filter(hasWidget).map((a) => widgetKey(a.id)),
@@ -84,7 +84,7 @@ export function screenTiles(state: MiniappState | undefined): Tile[] {
   const apps = enabledApps(state);
   const enabled = new Set(apps.map((a) => a.id));
   // A widget shows only for an app granted `app.widget`.
-  const hasWidget = (a: MiniappDefinition) => !!a.Widget && may(a, state, 'app.widget');
+  const hasWidget = (a: AppManifest) => a.widget && may(a, state, 'app.widget');
   const widgets = new Set(apps.filter(hasWidget).map((a) => a.id));
   const folders = state?.settings.folders ?? {};
   const waiting = waitingForReview(state);
@@ -113,7 +113,7 @@ export function screenTiles(state: MiniappState | undefined): Tile[] {
  */
 export function baseKeys(state: MiniappState | undefined): string[] | null {
   if (!state) return null;
-  return state.settings.layout ?? defaultKeys(installedApps(state), (a) => !!a.Widget);
+  return state.settings.layout ?? defaultKeys(installedApps(state), (a) => a.widget);
 }
 
 /**

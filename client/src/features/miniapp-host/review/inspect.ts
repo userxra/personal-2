@@ -1,5 +1,5 @@
 import type { MiniappPermission } from '../../../../../shared/types';
-import type { MiniappDefinition } from '../sdk/types';
+import type { AppManifest } from '../registry';
 
 /**
  * What Review shows about an app's code: read from its source files in this build (as text, only
@@ -7,10 +7,13 @@ import type { MiniappDefinition } from '../sdk/types';
  * mistakes and make anything unusual easy to see, they don't prove an app is safe. Reading the
  * code is still the reviewer's job; this points at where to look.
  */
-const sources = import.meta.glob<string>('../../../../miniapps/*/**/*.{ts,tsx,js,jsx,css,json}', {
-  query: '?raw',
-  import: 'default',
-});
+const sources = import.meta.glob<string>(
+  '../../../../miniapps/*/**/*.{ts,tsx,js,jsx,css,json,svg}',
+  {
+    query: '?raw',
+    import: 'default',
+  },
+);
 
 export interface SourceFile {
   path: string;
@@ -124,7 +127,7 @@ function escapes(from: string, spec: string): boolean {
 
 const IMPORT = /(?:import|export)\s+(?:type\s+)?(?:([\s\S]*?)\s+from\s+)?['"]([^'"]+)['"]/g;
 
-export async function inspect(def: MiniappDefinition): Promise<Inspection> {
+export async function inspect(def: AppManifest): Promise<Inspection> {
   const list = filesOf(def.id);
   const files: SourceFile[] = await Promise.all(
     list.map(async ({ key, path }) => {
@@ -189,7 +192,7 @@ export async function inspect(def: MiniappDefinition): Promise<Inspection> {
     uses.delete('documents.read');
     uses.set('documents.all', 'uses useDocuments');
   }
-  if (def.Widget) uses.set('app.widget', 'has a widget');
+  if (def.widget) uses.set('app.widget', 'has a widget');
   if (def.badge) uses.set('app.badge', 'has a badge');
   if (def.liveIcon) uses.set('app.liveIcon', 'has a live icon');
   if (def.fullScreen) uses.set('app.fullScreen', 'fills the screen');
