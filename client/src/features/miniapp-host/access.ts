@@ -47,9 +47,13 @@ function asksMore(def: AppManifest, e: MiniappCatalogEntry): boolean {
 export const isLive = (def: AppManifest, state: MiniappState | undefined) =>
   entryOf(def, state)?.status === 'published';
 
+/** A kernel-tier permission: only system apps (and kernel apps) ever hold one. */
+export const isKernelPermission = (p: MiniappPermission) => p.startsWith('kernel.');
+
 /**
  * What review granted it and this build still asks for, whatever the owner decided
- * (nothing unless it is in the Store).
+ * (nothing unless it is in the Store). Kernel permissions only for a system app, whatever the
+ * catalog says (the server's `miniappMay` decides the same).
  */
 export function reviewGrantsOf(
   def: AppManifest,
@@ -58,7 +62,9 @@ export function reviewGrantsOf(
   const e = entryOf(def, state);
   if (e?.status !== 'published') return new Set();
   const asked = new Set(requestedOf(def));
-  return new Set(e.granted.filter((p) => asked.has(p)));
+  return new Set(
+    e.granted.filter((p) => asked.has(p) && (!isKernelPermission(p) || !!e.system)),
+  );
 }
 
 /**

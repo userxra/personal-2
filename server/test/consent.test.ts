@@ -92,10 +92,8 @@ describe('the owner’s consent to a miniapp’s permissions', () => {
     expect(set.body.state.apps.stats.consent).toEqual({ 'system.apps': 'granted' });
     await agent.get('/api/miniapps/apps/stats/gateway/apps').expect(200);
     await answer(agent, 'settings', { 'system.apps': true }).expect(403);
-    // An app without kernel.permissions can't, not even with kernel.apps.
-    publishForTest('admin', ['kernel.apps']);
-    await get(agent, 'admin');
-    await answer(agent, 'admin', { 'kernel.apps': true }).expect(200);
+    // An app without kernel.permissions can't, not even a system app with kernel.apps.
+    systemAppForTest('admin', ['kernel.apps']);
     await agent
       .put('/api/miniapps/apps/admin/gateway/apps/stats/permissions')
       .send({ consent: { 'system.apps': false } })

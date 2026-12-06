@@ -18,7 +18,7 @@ import { AppError, badRequest, notFound } from '../lib/errors.js';
 import * as catalogRepo from '../data/miniappCatalogRepo.js';
 import { logger } from '../lib/logger.js';
 import { webRequest, WebRequestError } from '../lib/webRequest.js';
-import { isKernelApp, isReservedAppId } from '../permissions.js';
+import { isKernelApp, isKernelPermission, isReservedAppId } from '../permissions.js';
 import { notifyChange, type Ctx } from './context.js';
 import { miniappUsage } from './activityService.js';
 import { listDocuments as listOwnDocuments, openDocument, toDocument } from './documentService.js';
@@ -72,6 +72,14 @@ async function allow(ctx: Ctx, caller: Caller, permission: MiniappPermission, wr
   if (caller.preview) {
     if (write)
       throw new AppError(403, 'MINIAPP_PREVIEW', 'A trial run in Review never changes anything');
+    // Kernel permissions are tried only by an app already published as a system app.
+    if (isKernelPermission(permission) && !isSystemApp((await catalog())[caller.appId]))
+      throw new AppError(
+        403,
+        'MINIAPP_PERMISSION',
+        'Kernel permissions are only for system apps, also in a trial run',
+        { permission },
+      );
     return;
   }
   await requireAllowed(ctx.userId, caller.appId, permission);

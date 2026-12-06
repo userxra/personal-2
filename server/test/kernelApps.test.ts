@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { KERNEL_APPS } from '../src/permissions.js';
-import { answerForTest, app, loggedInAs, signedUpAgent } from './helpers.js';
+import { answerForTest, app, loggedInAs, signedUpAgent, systemAppForTest } from './helpers.js';
 import request from 'supertest';
 import { stores } from './memory.js';
 import { publishForTest } from './memory3.js';
@@ -58,12 +58,8 @@ describe('kernel apps', () => {
       await answerForTest(agent, id, { 'system.apps': true }).expect(403);
       await agent.get(`/api/miniapps/apps/${id}/gateway/apps?preview=1`).expect(400);
     }
-    // A miniapp with kernel tools still can't reach into a kernel app.
-    publishForTest('admin', ['kernel.apps', 'kernel.appData']);
-    await get(agent, 'admin');
-    await answerForTest(agent, 'admin', { 'kernel.apps': true, 'kernel.appData': true }).expect(
-      200,
-    );
+    // A system app with kernel tools still can't reach into a kernel app.
+    systemAppForTest('admin', ['kernel.apps', 'kernel.appData']);
     await agent.get('/api/miniapps/apps/admin/gateway/data/launcher').expect(403);
     await agent.delete('/api/miniapps/apps/admin/gateway/apps/launcher/data').expect(403);
     // Review is not an app at all.

@@ -25,6 +25,9 @@ It is added only once they agree (`docs/miniapps/PERMISSIONS.md`, "Adding a capa
 - A miniapp may import **only**: `react`, `lucide-react`, `@miniapp/sdk`, and its own files
   (`./something`). Lint fails on anything else (the site's code, other miniapps, other packages).
   The site never imports a miniapp either.
+- It may not ask for a **kernel permission** (`kernel.apps`, `kernel.appData`,
+  `kernel.permissions`) unless it is a system app: the site refuses the manifest when it loads,
+  Review can't publish it and the server never lets it use one.
 - It may not use `fetch`, `XMLHttpRequest`, `WebSocket`, `localStorage`, `sessionStorage`,
   `indexedDB`, cookies, `eval` or `window.open` (lint fails), and in its frame none of them would
   work anyway: data and anything outside the app come only through the toolkit, behind its
@@ -225,6 +228,7 @@ Like a phone's: an app gets only what it asks for **and** the owner grants. Four
 | sensitive | `account.profile`       | The account's display name and since when it exists.            |
 | sensitive | `app.files`             | Files of its own in Documents / AppData / <app id> (limits).    |
 | sensitive | `documents.read`        | Only the folders and files the owner picks for it, read only.   |
+| sensitive | `documents.all`         | Every own Documents file, read only. Special access: warned.    |
 | system    | `system.apps`           | Which miniapps there are and which are on the account.          |
 | system    | `system.usage.miniapps` | Time spent in the miniapps area, by app and part.               |
 | system    | `system.storage`        | How much miniapps keep: each app's data and files, the limits.  |
@@ -232,7 +236,6 @@ Like a phone's: an app gets only what it asks for **and** the owner grants. Four
 | kernel    | `kernel.appData`        | Read and replace any app's data.                                |
 | kernel    | `kernel.apps`           | Put other apps on the screen or off, delete their data/files.   |
 | kernel    | `kernel.permissions`    | Other apps' answers and what each may read (Settings only).     |
-| kernel    | `documents.all`         | Every own Documents file, read only. Special access: warned.    |
 
 ### Asking the owner
 
@@ -347,5 +350,5 @@ and mood, on that form's colour.
 - `store` (**Store**, system app: `system.apps`, `kernel.apps`, `app.notify`): every app approved in Review in three groups (available, on your screen, system apps); each app's page (`?open=app:<id>`) with Get/Open/Remove, the widget on Home, about, what it may do (read only, with "Manage in Settings") and Delete data. Reviewers get a way into Review.
 - `wallpaper` (**Wallpaper**, system app: `system.wallpaper`, `app.notify`): built-in backgrounds and up to 15 pictures of one's own, through `useWallpaper`.
 - `crypto` (**Crypto**, 1.0.0: `app.storage`, `app.internet` for `pro-api.coinmarketcap.com`, `app.widget`, `app.notify`): Litecoin, Solana and Gram (TON), with Bitcoin's price for reference, in USD with buy and sell fees (a percentage per coin). **Now**: per coin, positions of buys (date, price per coin, and either dollars spent or coins received, the fee at the time); each position, coin and the total valued at the live price with the sell fee taken off. **What if**: per coin, an amount to put in, the price to buy at (the live one by default) and a price it could reach, or "What I hold" to start from the positions; then "All together": every coin up or down by the same share (a slider from -90% to +300%, steps, a chart and the break-even move). Prices come from CoinMarketCap's `/v2/simple/price` with the owner's API key (saved in Settings, kept in the app's data): all four coins in one call (1 credit), refreshed while the app is open when older than 5 minutes, and shared by devices through the data; if CoinMarketCap refuses several ids at once, one call per coin every 15 minutes. Credits are counted per month; past 12,000 of the free 15,000 nothing refreshes by itself. Coins are looked up by CoinMarketCap id (changeable in Settings, with the name CoinMarketCap gives shown to check). `logic.ts` has the math and reads CoinMarketCap's answers, `prices.ts` the refreshing. Home widget: the total if sold now and the profit or loss, at the last prices (it never asks CoinMarketCap).
-- `permission-lab` (**Permission Lab**, a test app): asks for every permission (required, at launch, when used, kernel, special) with Ask and Try for each, to see each request. Changes and deletes nothing.
+- `permission-lab` (**Permission Lab**, a test app, 1.2.0): asks for every permission a miniapp may ask for (required, at launch, when used, special; not kernel ones, which are system apps' only) with Ask and Try for each, to see each request. Changes and deletes nothing.
 - `settings` (**Settings**, system app, 1.3.0: `account.profile`, `system.apps`, `system.storage`, `system.usage.miniapps`, `kernel.apps`, `kernel.permissions`, `documents.all` (to browse when picking), `app.notify`, and `kernel.appData` only to show an app's data, read only): a phone's settings, and where permission requests open (`AskPage.tsx`: the request page, the file picker, the 10-second special-access warning). Profile, Apps (on the screen, system apps, the rest; each app's Miniapp info page (`AppPage.tsx`): Open, Remove or Add, Clear data, storage, time used, Store page, its permissions with a switch each for the owner's answer and the picked files with Change; Storage and data shows the saved data itself, read only), Storage (what miniapps keep) at a glance, Permissions (each by tier, with the apps holding it), Wallpaper, Store, About. Pages are a stack; Back closes the top one (`useBackToClose`). Opened with `opened` = `app:<id>` (holding an app on the screen, Miniapp info), that app's page is the first screen and Back leaves Settings. `nav.tsx` has the rows and groups, `logic.ts` small helpers.
