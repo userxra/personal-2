@@ -102,7 +102,8 @@ export interface MiniappDefinition<T = unknown> {
 
 /** Declares a miniapp (identity function: it only checks and types the definition). */
 export function defineMiniapp<T>(def: MiniappDefinition<T>): MiniappDefinition<T> {
-  if (!/^[a-z][a-z0-9-]{1,39}$/.test(def.id) || ['store', 'wallpaper', 'review'].includes(def.id))
+  // `review` is the site's own (Review stays outside the apps it judges).
+  if (!/^[a-z][a-z0-9-]{1,39}$/.test(def.id) || def.id === 'review')
     throw new Error(`Miniapp id "${def.id}" is not allowed`);
   if (!/^\d+\.\d+\.\d+$/.test(def.version))
     throw new Error(`Miniapp "${def.id}": version must look like 1.0.0`);

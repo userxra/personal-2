@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { STORAGE_QUOTAS, storageQuota } from '../src/permissions.js';
-import { loggedInAs, signedUpAgent } from './helpers.js';
+import { answerForTest, loggedInAs, signedUpAgent } from './helpers.js';
 import { publishForTest } from './memory3.js';
 
 type Agent = Awaited<ReturnType<typeof signedUpAgent>>['agent'];
@@ -48,10 +48,7 @@ describe('storage allowances', () => {
     publishForTest('album', ['app.files']);
     const { agent } = await signedUpAgent();
     await agent.put('/api/miniapps/apps/album').send({ enabled: true }).expect(200);
-    await agent
-      .put('/api/miniapps/apps/album/permissions')
-      .send({ consent: { 'app.files': true } })
-      .expect(200);
+    await answerForTest(agent, 'album', { 'app.files': true }).expect(200);
     await agent
       .post('/api/miniapps/apps/album/gateway/files')
       .attach('file', Buffer.alloc(90, 97), { filename: 'm.txt', contentType: 'text/plain' })

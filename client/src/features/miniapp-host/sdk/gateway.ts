@@ -1,18 +1,22 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import type {
   DocumentFile,
   MiniappConsent,
   MiniappData,
   MiniappDocuments,
+  MiniappDocumentScope,
   MiniappFileLimits,
   MiniappFiles,
   MiniappPermission,
   MiniappPermissionInfo,
   MiniappPermissionTier,
   MiniappReviewStatus,
+  MiniappSettings,
   MiniappState,
   MiniappUsage,
+  MiniappWallpaper,
+  MiniappWallpapers,
   StorageInfo,
 } from '../../../../../shared/types';
 import { API_BASE, apiFetch } from '../../../lib/apiFetch';
@@ -34,9 +38,23 @@ export interface Reach<T> {
   denied: boolean;
 }
 
-function useGateway<T>(permission: MiniappPermission, path: string, extra?: string) {
-  const { definition, grants, trial } = useMiniapp();
+/**
+ * A permission a hook needs: whether the app holds it now. When review granted it but the owner
+ * hasn't allowed it, Settings asks them, once per opening (as a phone does on first use).
+ */
+function useNeed(permission: MiniappPermission, use = true) {
+  const { grants, reviewed, autoAsk } = useMiniapp();
   const allowed = grants.has(permission);
+  const askable = use && !allowed && reviewed.has(permission);
+  useEffect(() => {
+    if (askable) autoAsk(permission);
+  }, [askable, autoAsk, permission]);
+  return allowed;
+}
+
+function useGateway<T>(permission: MiniappPermission, path: string, extra?: string) {
+  const { definition, trial } = useMiniapp();
+  const allowed = useNeed(permission);
   const query = new URLSearchParams(extra);
   if (trial) query.set('preview', '1');
   const qs = query.toString();
@@ -68,26 +86,38 @@ export interface MiniappListItem {
   status: MiniappReviewStatus | null;
   /** The version approved for the Store (null: never approved). */
   version: string | null;
-  /** What it was granted. */
+  /** The version the last decision was about (a turned-down update differs from `version`). */
+  decidedVersion: string | null;
+  /** What the approved version asked for, and what it was granted. */
+  requested: MiniappPermission[];
   granted: MiniappPermission[];
   /** A system app: always on the screen, can't be removed. */
   system: boolean;
   installed: boolean;
+  /** Its widget is on Home. */
+  onHome: boolean;
   hasData: boolean;
   /** What the owner allowed or not above the normal tier (empty for apps not on the screen). */
   consent: MiniappConsent;
+  /** The folders and files the owner picked for it to read (`documents.read`). */
+  documentScope: MiniappDocumentScope;
   /** Its description, author and what it asks for, when it is in this build. */
   about: MiniappSummary | null;
 }
 
-/** `system.apps`: the miniapps there are and which ones are on this account. */
-export function useMiniappList(): Reach<MiniappListItem[]> {
+/**
+ * `system.apps`: the miniapps there are and which ones are on this account; `canReview` says
+ * whether this account reviews apps (Review is the site's, outside the apps it judges).
+ */
+export function useMiniappList(): Reach<MiniappListItem[]> & { canReview: boolean } {
   const { lookup } = useMiniapp();
   const r = useGateway<{
     apps: Omit<MiniappListItem, 'name' | 'icon' | 'about'>[];
+    canReview: boolean;
   }>('system.apps', 'apps');
   return {
     ...r,
+    canReview: !!r.data?.canReview,
     data: r.data?.apps
       .filter((a) => lookup(a.id))
       .map((a) => {
@@ -139,9 +169,9 @@ export function useMiniappUsage(range: { from: string; to: string }): Reach<Mini
 
 /** `kernel.appData`: read and replace any other app's saved data. Use with great care. */
 export function useKernel() {
-  const { definition, grants, trial } = useMiniapp();
+  const { definition, trial } = useMiniapp();
   const qc = useQueryClient();
-  const allowed = grants.has('kernel.appData');
+  const allowed = useNeed('kernel.appData');
   const base = `/miniapps/apps/${definition.id}/gateway/data`;
   const suffix = trial ? '?preview=1' : '';
   const readAppData = useCallback(
@@ -198,10 +228,10 @@ export interface AppFiles {
  * Miniapps / <app id>. The app sees only these, within the limits in `limits`.
  */
 export function useAppFiles(): AppFiles {
-  const { definition, grants, trial } = useMiniapp();
+  const { definition, trial } = useMiniapp();
   const qc = useQueryClient();
-  const allowed = grants.has('app.files');
   const r = useGateway<MiniappFiles>('app.files', 'files');
+  const allowed = !r.denied;
   const base = `/miniapps/apps/${definition.id}/gateway/files`;
   const refresh = useCallback(
     () => qc.invalidateQueries({ queryKey: ['miniapps', 'gateway', definition.id] }),
@@ -253,18 +283,19 @@ export function useAppFiles(): AppFiles {
 }
 
 /**
- * `kernel.apps`: put other miniapps on the screen or take them off (system apps stay), and
- * delete their saved data and files. Never the app itself. Use with great care.
+ * `kernel.apps`: put other miniapps on the screen or take them off (system apps stay), show
+ * their widgets on Home, and delete their saved data and files. Never the app itself. Use with
+ * great care.
  */
 export function useAppManager() {
-  const { definition, grants, trial } = useMiniapp();
+  const { definition, trial } = useMiniapp();
   const qc = useQueryClient();
-  const allowed = grants.has('kernel.apps');
+  const allowed = useNeed('kernel.apps');
   const base = `/miniapps/apps/${definition.id}/gateway/apps`;
   const apply = useCallback(
-    (state: MiniappState, appId: string) => {
+    (state: MiniappState, appId: string, dropData: boolean) => {
       qc.setQueryData(STATE_KEY, state);
-      qc.removeQueries({ queryKey: ['miniapps', 'data', appId] });
+      if (dropData) qc.removeQueries({ queryKey: ['miniapps', 'data', appId] });
       void qc.invalidateQueries({ queryKey: ['miniapps', 'gateway'] });
     },
     [qc],
@@ -273,16 +304,25 @@ export function useAppManager() {
     if (!allowed) throw new Error('kernel.apps was not granted');
     if (trial) throw new Error('A trial run in Review never changes anything');
   }, [allowed, trial]);
-  const setInstalled = useCallback(
-    async (appId: string, installed: boolean) => {
+  const patch = useCallback(
+    async (appId: string, body: { enabled?: boolean; onHome?: boolean }) => {
       check();
       const { state } = await apiFetch<{ state: MiniappState }>(`${base}/${appId}`, {
         method: 'PUT',
-        body: { enabled: installed },
+        body,
       });
-      apply(state, appId);
+      apply(state, appId, false);
     },
     [check, base, apply],
+  );
+  const setInstalled = useCallback(
+    (appId: string, installed: boolean) => patch(appId, { enabled: installed }),
+    [patch],
+  );
+  /** Shows its widget on Home or not (it needs the app's `app.widget`). */
+  const setOnHome = useCallback(
+    (appId: string, onHome: boolean) => patch(appId, { onHome }),
+    [patch],
   );
   const clearApp = useCallback(
     async (appId: string) => {
@@ -290,37 +330,84 @@ export function useAppManager() {
       const { state } = await apiFetch<{ state: MiniappState }>(`${base}/${appId}/data`, {
         method: 'DELETE',
       });
-      apply(state, appId);
+      apply(state, appId, true);
     },
     [check, base, apply],
   );
-  /** The owner's answer about another app's permission (only above the normal tier). */
-  const setPermission = useCallback(
-    async (appId: string, permission: MiniappPermission, allowed: boolean) => {
-      check();
-      const { state } = await apiFetch<{ state: MiniappState }>(`${base}/${appId}/permissions`, {
-        method: 'PUT',
-        body: { consent: { [permission]: allowed } },
-      });
+  return { denied: !allowed, setInstalled, setOnHome, clearApp };
+}
+
+/**
+ * `kernel.permissions`: the owner's answers about other apps' permissions, and the folders and
+ * files each may read. This is what Settings answers requests with; never the app itself. Use
+ * with great care: give it only to the app that asks the owner (Settings).
+ */
+export function usePermissionManager() {
+  const { definition, trial } = useMiniapp();
+  const qc = useQueryClient();
+  const allowed = useNeed('kernel.permissions');
+  const base = `/miniapps/apps/${definition.id}/gateway/apps`;
+  const check = useCallback(() => {
+    if (!allowed) throw new Error('kernel.permissions was not granted');
+    if (trial) throw new Error('A trial run in Review never changes anything');
+  }, [allowed, trial]);
+  const apply = useCallback(
+    (state: MiniappState) => {
       qc.setQueryData(STATE_KEY, state);
       void qc.invalidateQueries({ queryKey: ['miniapps', 'gateway'] });
     },
-    [check, base, qc],
+    [qc],
   );
-  return { denied: !allowed, setInstalled, clearApp, setPermission };
+  /** Answers for one or more permissions of another app (only above the normal tier). */
+  const setPermissions = useCallback(
+    async (appId: string, consent: Partial<Record<MiniappPermission, boolean>>) => {
+      check();
+      const { state } = await apiFetch<{ state: MiniappState }>(`${base}/${appId}/permissions`, {
+        method: 'PUT',
+        body: { consent },
+      });
+      apply(state);
+    },
+    [check, base, apply],
+  );
+  const setPermission = useCallback(
+    (appId: string, permission: MiniappPermission, on: boolean) =>
+      setPermissions(appId, { [permission]: on }),
+    [setPermissions],
+  );
+  /** What another app may read with `documents.read`; picking anything allows it. */
+  const setDocumentScope = useCallback(
+    async (appId: string, scope: MiniappDocumentScope) => {
+      check();
+      const { state } = await apiFetch<{ state: MiniappState }>(`${base}/${appId}/documents`, {
+        method: 'PUT',
+        body: scope,
+      });
+      apply(state);
+    },
+    [check, base, apply],
+  );
+  return { denied: !allowed, setPermission, setPermissions, setDocumentScope };
 }
 
 export interface AppDocuments {
-  /** Allowed by the owner now. */
+  /** It may read something now: what the owner picked, or all their files. */
   allowed: boolean;
+  /** `all`: every own file (`documents.all`); `picked`: only what the owner picked. */
+  scope: 'all' | 'picked' | null;
   /**
-   * Asks the owner (a prompt, from something they did) and resolves true once allowed; false if
-   * they say no or review didn't grant it. `list` asks by itself, so call this only to ask ahead.
+   * Opens Settings to choose the folders and files it may read (`documents.read`), from a tap
+   * ("Choose files"). Resolves true when something may be read.
+   */
+  pick: () => Promise<boolean>;
+  /**
+   * Asks for access when it has none: all files if that is what it holds from review, else
+   * picking. `list` does this by itself, so call it only to ask ahead.
    */
   request: () => Promise<boolean>;
   /**
-   * One folder of the owner's own Documents (no id: the top level), read only. Asks first if
-   * needed; throws if the owner doesn't allow it.
+   * One folder of what it may read (no id: the top level, which for `picked` is what was
+   * picked), read only. Asks first if needed; throws if the owner doesn't allow it.
    */
   list: (folderId?: string | null) => Promise<MiniappDocuments>;
   /** An address for `<img src>` or a download link (works once allowed). */
@@ -328,25 +415,37 @@ export interface AppDocuments {
 }
 
 /**
- * `documents.read`: the owner's own files and folders in Documents, read only. Never managed
- * folders (entries, miniapps), never the vault. Meant to be asked when a feature needs it: put it
- * in `askWhenUsed` and call `list()` from a tap ("Choose from Documents").
+ * The owner's own files and folders in Documents, read only, never managed folders (entries,
+ * miniapps) nor the vault. Two permissions, as on a phone:
+ * - `documents.read`: only the folders (with what is inside) and files the owner picks for the
+ *   app in Settings (`pick()`).
+ * - `documents.all`: every own file. Special access: the owner turns it on in Settings after a
+ *   warning. Ask for it only if the app truly is a file browser.
+ * Put them in `askWhenUsed` and call `list()` or `pick()` from a tap ("Choose from Documents").
  */
 export function useDocuments(): AppDocuments {
-  const { definition, grants, trial, ask } = useMiniapp();
-  const allowed = grants.has('documents.read');
+  const { definition, grants, reviewed, trial, ask, pickDocuments, holds } = useMiniapp();
+  const all = grants.has('documents.all');
+  const picked = grants.has('documents.read');
+  const allowed = all || picked;
   const base = `/miniapps/apps/${definition.id}/gateway/documents`;
   const suffix = trial ? 'preview=1' : '';
-  const request = useCallback(() => ask('documents.read'), [ask]);
+  const pick = useCallback(() => pickDocuments(), [pickDocuments]);
+  const request = useCallback(async () => {
+    if (holds('documents.all') || holds('documents.read')) return true;
+    if (reviewed.has('documents.all') && !reviewed.has('documents.read'))
+      return ask('documents.all');
+    return pickDocuments();
+  }, [holds, reviewed, ask, pickDocuments]);
   const list = useCallback(
     async (folderId?: string | null) => {
-      if (!(await ask('documents.read'))) throw new Error('Reading Documents wasn’t allowed');
+      if (!trial && !(await request())) throw new Error('Reading Documents wasn’t allowed');
       const q = new URLSearchParams(suffix);
       if (folderId) q.set('folder', folderId);
       const qs = q.toString();
       return apiFetch<MiniappDocuments>(`${base}${qs ? `?${qs}` : ''}`);
     },
-    [ask, base, suffix],
+    [request, trial, base, suffix],
   );
   const urlOf = useCallback(
     (id: string, opts: { thumb?: boolean; download?: boolean } = {}) => {
@@ -357,5 +456,90 @@ export function useDocuments(): AppDocuments {
     },
     [base, suffix],
   );
-  return { allowed, request, list, urlOf };
+  return { allowed, scope: all ? 'all' : picked ? 'picked' : null, pick, request, list, urlOf };
+}
+
+/** The screen's wallpaper and the owner's own pictures for it (`system.wallpaper`). */
+export interface WallpaperAccess {
+  data: (MiniappWallpapers & { current: MiniappWallpaper }) | undefined;
+  isLoading: boolean;
+  error: unknown;
+  denied: boolean;
+  /** A built-in template, one of the pictures, or the first version's picture. */
+  choose: (choice: { template: string } | { file: string } | { image: string }) => Promise<void>;
+  /** Adds a picture (resized and stripped of location and other metadata by the site). */
+  upload: (file: File) => Promise<DocumentFile>;
+  /** Deletes a picture (a file id, or `legacy`); the screen goes back to the default if it was on. */
+  remove: (id: string) => Promise<void>;
+  urlOf: (id: string, opts?: { thumb?: boolean }) => string;
+  /** The first version's single picture. */
+  legacyUrl: (version: string) => string;
+}
+
+/** `system.wallpaper`: set the miniapps screen's wallpaper and keep pictures for it. */
+export function useWallpaper(): WallpaperAccess {
+  const { definition, trial } = useMiniapp();
+  const qc = useQueryClient();
+  const r = useGateway<MiniappWallpapers & { current: MiniappWallpaper }>(
+    'system.wallpaper',
+    'wallpaper',
+  );
+  const base = `/miniapps/apps/${definition.id}/gateway/wallpaper`;
+  const check = useCallback(() => {
+    if (r.denied) throw new Error('system.wallpaper was not granted');
+    if (trial) throw new Error('A trial run in Review never changes anything');
+  }, [r.denied, trial]);
+  const after = useCallback(
+    (settings?: MiniappSettings) => {
+      if (settings) qc.setQueryData<MiniappState>(STATE_KEY, (s) => (s ? { ...s, settings } : s));
+      void qc.invalidateQueries({ queryKey: ['miniapps', 'gateway', definition.id] });
+    },
+    [qc, definition.id],
+  );
+  const choose = useCallback(
+    async (choice: { template: string } | { file: string } | { image: string }) => {
+      check();
+      const { settings } = await apiFetch<{ settings: MiniappSettings }>(base, {
+        method: 'PUT',
+        body: choice,
+      });
+      after(settings);
+    },
+    [check, base, after],
+  );
+  const upload = useCallback(
+    async (file: File) => {
+      check();
+      const form = new FormData();
+      form.append('file', file);
+      const res = await apiFetch<{ file: DocumentFile }>(`${base}/pictures`, {
+        method: 'POST',
+        body: form,
+      });
+      after();
+      return res.file;
+    },
+    [check, base, after],
+  );
+  const remove = useCallback(
+    async (id: string) => {
+      check();
+      const { settings } = await apiFetch<{ settings: MiniappSettings }>(`${base}/pictures/${id}`, {
+        method: 'DELETE',
+      });
+      after(settings);
+    },
+    [check, base, after],
+  );
+  const preview = trial ? '?preview=1' : '';
+  const urlOf = useCallback(
+    (id: string, opts: { thumb?: boolean } = {}) =>
+      `${API_BASE}${base}/pictures/${id}/${opts.thumb ? 'thumb' : 'file'}${preview}`,
+    [base, preview],
+  );
+  const legacyUrl = useCallback(
+    (version: string) => `${API_BASE}${base}/legacy/${version}${preview}`,
+    [base, preview],
+  );
+  return { ...r, choose, upload, remove, urlOf, legacyUrl };
 }

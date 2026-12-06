@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { AppShell, PageSkeleton, ShellFrame } from './components/shell/AppShell';
 import { Loading } from './components/ui/misc';
 import { useAuth } from './context/AuthContext';
@@ -32,9 +32,6 @@ const pages = {
   ProfilePage: () => import('./features/profile/ProfilePage'),
   NotFoundPage: () => import('./pages/NotFoundPage'),
   MiniappsPage: () => import('./features/miniapp-host/MiniappsPage'),
-  MiniappStorePage: () => import('./features/miniapp-host/StorePage'),
-  MiniappStoreAppPage: () => import('./features/miniapp-host/StoreAppPage'),
-  MiniappWallpaperPage: () => import('./features/miniapp-host/WallpaperPage'),
   MiniappScreen: () => import('./features/miniapp-host/MiniappScreen'),
   MiniappReviewPage: () => import('./features/miniapp-host/review/ReviewListPage'),
   MiniappReviewAppPage: () => import('./features/miniapp-host/review/ReviewAppPage'),
@@ -64,9 +61,6 @@ const SettingsPage = lazy(pages.SettingsPage);
 const ProfilePage = lazy(pages.ProfilePage);
 const NotFoundPage = lazy(pages.NotFoundPage);
 const MiniappsPage = lazy(pages.MiniappsPage);
-const MiniappStorePage = lazy(pages.MiniappStorePage);
-const MiniappStoreAppPage = lazy(pages.MiniappStoreAppPage);
-const MiniappWallpaperPage = lazy(pages.MiniappWallpaperPage);
 const MiniappScreen = lazy(pages.MiniappScreen);
 const MiniappReviewPage = lazy(pages.MiniappReviewPage);
 const MiniappReviewAppPage = lazy(pages.MiniappReviewAppPage);
@@ -88,6 +82,12 @@ function RequireUser() {
 }
 
 /** Documents used to live under Library; old addresses (bookmarks, history) still open. */
+/** An app's Store page is the Store app's own now (`?open=app:<id>`). */
+function StorePageMoved() {
+  const { appId = '' } = useParams();
+  return <Navigate to={`/miniapps/store?open=app:${appId}`} replace />;
+}
+
 function MovedToDocuments() {
   const { search, hash } = useLocation();
   return <Navigate to={{ pathname: '/documents', search, hash }} replace />;
@@ -145,9 +145,7 @@ export default function App() {
             <Route path="vault" element={<VaultPage />} />
 
             <Route path="miniapps" element={<MiniappsPage />} />
-            <Route path="miniapps/store" element={<MiniappStorePage />} />
-            <Route path="miniapps/store/:appId" element={<MiniappStoreAppPage />} />
-            <Route path="miniapps/wallpaper" element={<MiniappWallpaperPage />} />
+            <Route path="miniapps/store/:appId" element={<StorePageMoved />} />
             <Route path="miniapps/review" element={<MiniappReviewPage />} />
             <Route path="miniapps/review/:appId" element={<MiniappReviewAppPage />} />
             <Route path="miniapps/:appId" element={<MiniappScreen />} />

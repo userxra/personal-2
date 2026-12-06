@@ -26,6 +26,7 @@ import {
   keysToSave,
   screenTiles,
   takeOutOfFolder,
+  waitingForReview,
   widgetKey,
   type Folders,
   type IconTile,
@@ -33,7 +34,7 @@ import {
 } from './layout';
 import { MiniappIcon } from './MiniappIcon';
 import { usePictureTone } from './pictureTone';
-import { MiniappRuntime } from './Runtime';
+import { MiniappRuntime, pathOf } from './Runtime';
 import { BadgeDot, FolderIcon, type Tone } from './tiles';
 import { useDragReorder } from './useDragReorder';
 import { inkClass, isPicture, wallpaperStyle } from './wallpapers';
@@ -75,7 +76,10 @@ export default function MiniappsPage() {
   const visible = tiles.map((t) => t.key);
   const saved = baseKeys(state.data);
   const folders: Folders = state.data?.settings.folders ?? {};
-  const badges = useBadges(apps);
+  const appBadges = useBadges(apps);
+  // Review's icon counts what waits for a decision.
+  const waiting = waitingForReview(state.data);
+  const badges: Record<string, Badge> = waiting ? { ...appBadges, review: waiting } : appBadges;
 
   const wallpaper = state.data?.settings.wallpaper;
   const wp = wallpaperStyle(wallpaper, usePictureTone(wallpaper));
@@ -124,8 +128,8 @@ export default function MiniappsPage() {
   }, [editing, adding, open]);
 
   const badgeOf = (t: Tile): Badge | undefined =>
-    t.kind === 'app'
-      ? badges[t.app.id]
+    t.kind === 'app' || t.kind === 'builtin'
+      ? badges[t.key]
       : t.kind === 'folder'
         ? sumBadges(t.items.map((i) => badges[i.key]))
         : undefined;
@@ -183,9 +187,7 @@ export default function MiniappsPage() {
 
   /** Settings' page about an app, as a phone's "App info"; its Store page without Settings. */
   const infoPath = (id: string) =>
-    apps.some((a) => a.id === 'settings')
-      ? `/miniapps/settings?open=app:${id}`
-      : `/miniapps/store/${id}`;
+    pathOf(apps.some((a) => a.id === 'settings') ? `info:${id}` : `store:${id}`) ?? '/miniapps';
   const menuTile = menu ? byKey.get(menu.key) : undefined;
   const menuItems: MenuItem[] =
     menuTile?.kind === 'app' || menuTile?.kind === 'widget'

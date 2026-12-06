@@ -12,8 +12,10 @@ export default defineMiniapp<null>({
     'Which apps hold which permission.',
     'Storage at a glance, and the way to Wallpaper and the Store.',
     'Hold an app on the miniapps screen and choose Miniapp info to come straight to its page.',
+    'When an app asks for a permission, Settings opens on just that, for you to turn it on or not.',
+    'Choose which folders and files an app may read; reading all files warns you first.',
   ],
-  version: '1.2.0',
+  version: '1.3.0',
   category: 'tools',
   author: 'Notebook',
   system: true,
@@ -25,7 +27,12 @@ export default defineMiniapp<null>({
     'kernel.appData':
       'Shows an app’s saved data on its page when you open “Show data”. It only reads it.',
     'kernel.apps':
-      'Adds apps to your screen and removes them, deletes an app’s data and files, and turns an app’s permissions on or off, when you ask it to. It never does so on its own.',
+      'Adds apps to your screen and removes them, and deletes an app’s data and files, when you ask it to. It never does so on its own.',
+    'kernel.permissions':
+      'Asks you when an app wants a permission, and turns an app’s permissions on or off and sets which files it may read, as you choose. It never does so on its own.',
+    'documents.all':
+      'Shows your Documents folders and files when you choose which ones an app may read. It never opens a file.',
+    'app.notify': 'Tells you when a change is saved.',
   },
   icon: { glyph: Settings, background: '#5b6372', gradient: ['#9aa3b2', '#555d6c'] },
   App: lazy(() => import('./App')),

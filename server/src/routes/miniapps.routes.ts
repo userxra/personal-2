@@ -26,8 +26,8 @@ import { parseRange, sendStoredFile } from './sendFile.js';
 /** Miniapps: install state, per-app data and the screen's wallpaper (see client/miniapps/). */
 const appId = z.string().regex(/^[a-z][a-z0-9-]{1,39}$/, 'Not a miniapp id');
 const appParams = z.object({ appId });
-/** Names of the screen's own parts: never a miniapp (the wallpaper's pictures are kept as `wallpaper`). */
-const BUILT_IN = new Set(['store', 'wallpaper', 'review']);
+/** Names of the screen's own parts: never a miniapp (Review is the host's, outside the apps it judges). */
+const BUILT_IN = new Set(['review']);
 const fileId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 /** Wallpaper pictures and miniapp files. */
 const uploadLimiter = createLimiter({
@@ -61,7 +61,7 @@ miniappRoutes.put(
   }),
 );
 
-/** The owner's answers about an app's permissions (first launch, first use, Store page). */
+/** The owner's answers about an app's permissions (given in Settings, `kernel.permissions`). */
 const consentBody = z
   .object({
     consent: z
@@ -69,15 +69,6 @@ const consentBody = z
       .refine((c) => Object.keys(c).length > 0 && Object.keys(c).length <= 20, 'One to 20'),
   })
   .strict();
-miniappRoutes.put(
-  '/apps/:appId/permissions',
-  validate({ params: appParams, body: consentBody }),
-  asyncHandler(async (req, res) => {
-    if (BUILT_IN.has(req.params.appId!)) throw badRequest('Not a miniapp id');
-    await service.setConsent(ctxOf(req), req.params.appId!, req.body.consent);
-    res.json({ state: await stateOf(req) });
-  }),
-);
 
 miniappRoutes.put(
   '/order',
@@ -138,53 +129,8 @@ miniappRoutes.delete(
   }),
 );
 
-const wallpaperBody = z.union([
-  z.object({ template: z.string().regex(/^[a-z][a-z0-9-]{1,30}$/) }).strict(),
-  z.object({ file: fileId }).strict(),
-  z.object({ image: z.string().regex(/^[0-9a-f]{16}$/) }).strict(),
-]);
-miniappRoutes.put(
-  '/wallpaper',
-  validate({ body: wallpaperBody }),
-  asyncHandler(async (req, res) => {
-    const b = req.body as z.infer<typeof wallpaperBody>;
-    const wallpaper =
-      'template' in b
-        ? { kind: 'template' as const, id: b.template }
-        : 'file' in b
-          ? { kind: 'file' as const, id: b.file }
-          : { kind: 'image' as const, version: b.image };
-    res.json({ settings: await service.setWallpaper(ctxOf(req), wallpaper) });
-  }),
-);
-
-/** The owner's own pictures (Documents / Miniapps / wallpaper), at most MAX_WALLPAPERS. */
-miniappRoutes.get(
-  '/wallpapers',
-  asyncHandler(async (req, res) => {
-    res.json(await service.listWallpapers(ctxOf(req)));
-  }),
-);
-
-miniappRoutes.post(
-  '/wallpapers',
-  uploadLimiter,
-  miniappFileUpload,
-  asyncHandler(async (req, res) => {
-    if (!req.file) throw badRequest('Choose a picture');
-    res.status(201).json({ file: await service.uploadWallpaper(ctxOf(req), req.file) });
-  }),
-);
-
-const wallpaperParams = z.object({ id: z.union([fileId, z.literal('legacy')]) });
-miniappRoutes.delete(
-  '/wallpapers/:id',
-  validate({ params: wallpaperParams }),
-  asyncHandler(async (req, res) => {
-    res.json({ settings: await service.deleteWallpaper(ctxOf(req), req.params.id!) });
-  }),
-);
-
+// The screen draws its wallpaper with these; choosing and keeping pictures is the Wallpaper
+// app's, through the gateway (`system.wallpaper`).
 for (const which of ['file', 'thumb'] as const) {
   miniappRoutes.get(
     `/wallpapers/:id/${which}`,
@@ -293,7 +239,7 @@ miniappRoutes.get(
   '/apps/:appId/gateway/apps',
   validate({ params: appParams, query: previewQuery }),
   asyncHandler(async (req, res) => {
-    res.json(await gateway.apps(ctxOf(req), callerOf(req)));
+    res.json(await gateway.apps(ctxOf(req), callerOf(req), canReview(req)));
   }),
 );
 
@@ -440,10 +386,13 @@ miniappRoutes.put(
   validate({
     params: otherParams,
     query: previewQuery,
-    body: z.object({ enabled: z.boolean() }).strict(),
+    body: z
+      .object({ enabled: z.boolean().optional(), onHome: z.boolean().optional() })
+      .strict()
+      .refine((b) => b.enabled !== undefined || b.onHome !== undefined, 'Nothing to change'),
   }),
   asyncHandler(async (req, res) => {
-    await gateway.installApp(ctxOf(req), callerOf(req), req.params.otherId!, req.body.enabled);
+    await gateway.installApp(ctxOf(req), callerOf(req), req.params.otherId!, req.body);
     res.json({ state: await stateOf(req) });
   }),
 );
@@ -463,5 +412,115 @@ miniappRoutes.delete(
   asyncHandler(async (req, res) => {
     await gateway.clearApp(ctxOf(req), callerOf(req), req.params.otherId!);
     res.json({ state: await stateOf(req) });
+  }),
+);
+
+// kernel.permissions: answers about another app's permissions, and what it may read.
+miniappRoutes.put(
+  '/apps/:appId/gateway/apps/:otherId/documents',
+  validate({
+    params: otherParams,
+    query: previewQuery,
+    body: z
+      .object({
+        folders: z.array(fileId).max(gateway.MAX_PICKED),
+        files: z.array(fileId).max(gateway.MAX_PICKED),
+      })
+      .strict(),
+  }),
+  asyncHandler(async (req, res) => {
+    await gateway.setAppDocuments(ctxOf(req), callerOf(req), req.params.otherId!, req.body);
+    res.json({ state: await stateOf(req) });
+  }),
+);
+
+// system.wallpaper: the screen's wallpaper and the owner's pictures for it.
+const wallpaperBody = z.union([
+  z.object({ template: z.string().regex(/^[a-z][a-z0-9-]{1,30}$/) }).strict(),
+  z.object({ file: fileId }).strict(),
+  z.object({ image: z.string().regex(/^[0-9a-f]{16}$/) }).strict(),
+]);
+
+miniappRoutes.get(
+  '/apps/:appId/gateway/wallpaper',
+  validate({ params: appParams, query: previewQuery }),
+  asyncHandler(async (req, res) => {
+    res.json(await gateway.wallpapers(ctxOf(req), callerOf(req)));
+  }),
+);
+
+miniappRoutes.put(
+  '/apps/:appId/gateway/wallpaper',
+  validate({ params: appParams, query: previewQuery, body: wallpaperBody }),
+  asyncHandler(async (req, res) => {
+    const b = req.body as z.infer<typeof wallpaperBody>;
+    const wallpaper =
+      'template' in b
+        ? { kind: 'template' as const, id: b.template }
+        : 'file' in b
+          ? { kind: 'file' as const, id: b.file }
+          : { kind: 'image' as const, version: b.image };
+    res.json({ settings: await gateway.setScreenWallpaper(ctxOf(req), callerOf(req), wallpaper) });
+  }),
+);
+
+miniappRoutes.post(
+  '/apps/:appId/gateway/wallpaper/pictures',
+  uploadLimiter,
+  validate({ params: appParams, query: previewQuery }),
+  asyncHandler(async (req, _res, next) => {
+    await gateway.checkWallpaper(ctxOf(req), callerOf(req));
+    next();
+  }),
+  miniappFileUpload,
+  asyncHandler(async (req, res) => {
+    if (!req.file) throw badRequest('Choose a picture');
+    res.status(201).json({ file: await gateway.addWallpaper(ctxOf(req), callerOf(req), req.file) });
+  }),
+);
+
+miniappRoutes.delete(
+  '/apps/:appId/gateway/wallpaper/pictures/:id',
+  validate({
+    params: z.object({ appId, id: z.union([fileId, z.literal('legacy')]) }),
+    query: previewQuery,
+  }),
+  asyncHandler(async (req, res) => {
+    res.json({
+      settings: await gateway.removeWallpaper(ctxOf(req), callerOf(req), req.params.id!),
+    });
+  }),
+);
+
+for (const which of ['file', 'thumb'] as const) {
+  miniappRoutes.get(
+    `/apps/:appId/gateway/wallpaper/pictures/:id/${which}`,
+    validate({ params: z.object({ appId, id: fileId }), query: previewQuery }),
+    asyncHandler(async (req, res) => {
+      const f = await gateway.openWallpaperPicture(
+        ctxOf(req),
+        callerOf(req),
+        req.params.id!,
+        which,
+      );
+      await sendStoredFile(res, f, false);
+    }),
+  );
+}
+
+miniappRoutes.get(
+  '/apps/:appId/gateway/wallpaper/legacy/:version',
+  validate({
+    params: z.object({ appId, version: z.string().regex(/^[0-9a-f]{16}$/) }),
+    query: previewQuery,
+  }),
+  asyncHandler(async (req, res) => {
+    const f = await gateway.openLegacyWallpaper(ctxOf(req), callerOf(req), req.params.version!);
+    res.set({
+      'Content-Type': f.contentType,
+      'Cache-Control': 'private, max-age=31536000, immutable',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    await pipeline(f.stream, res);
   }),
 );

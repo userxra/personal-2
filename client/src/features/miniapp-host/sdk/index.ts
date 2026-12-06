@@ -26,14 +26,27 @@ export {
   useMiniappList,
   useMiniappUsage,
   usePermissionInfo,
+  usePermissionManager,
   useStorageInfo,
+  useWallpaper,
 } from './gateway';
-export type { AppDocuments, AppFile, AppFiles, MiniappListItem, Reach } from './gateway';
+export type {
+  AppDocuments,
+  AppFile,
+  AppFiles,
+  MiniappListItem,
+  Reach,
+  WallpaperAccess,
+} from './gateway';
+/** The built-in backgrounds for the miniapps screen (the Wallpaper app). */
+export { WALLPAPERS as WALLPAPER_TEMPLATES } from '../wallpapers';
 export type {
   DocumentFile,
   MiniappConsent,
   MiniappDocuments,
+  MiniappDocumentScope,
   MiniappFileLimits,
+  MiniappWallpaper,
   MiniappPermissionInfo,
   MiniappPermissionTier,
   StorageInfo,

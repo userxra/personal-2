@@ -1,18 +1,29 @@
 import type { MiniappFolder, MiniappState } from '../../../../shared/types';
-import { may } from './access';
+import { may, needsReview } from './access';
 import { enabledApps, installedApps } from './api';
-import { miniappById } from './registry';
+import { MINIAPPS, miniappById } from './registry';
 import type { MiniappDefinition } from './sdk/types';
 
 /**
- * The miniapps screen's tiles, in order: app icons, the two built-in icons, folders of icons,
- * and widgets (an app's widget, or the built-in clock). Saved as keys (`settings.layout`): an
- * app id, `store`, `wallpaper`, `folder:<id>`, `widget:<app id>`, `widget:clock`; a folder's
- * contents are in `settings.folders`.
+ * The miniapps screen's tiles, in order: app icons (the Store and Wallpaper are system apps),
+ * Review's icon for reviewers, folders of icons, and widgets (an app's widget, or the built-in
+ * clock). Saved as keys (`settings.layout`): an app id, `review`, `folder:<id>`,
+ * `widget:<app id>`, `widget:clock`; a folder's contents are in `settings.folders`.
  */
 export type IconTile =
   | { key: string; kind: 'app'; app: MiniappDefinition }
-  | { key: 'store' | 'wallpaper'; kind: 'builtin' };
+  | { key: 'review'; kind: 'builtin'; waiting: number };
+
+/** The system apps kept last on a screen never arranged (as the built-in icons were). */
+const LAST = ['store', 'wallpaper'];
+const lastly = (apps: MiniappDefinition[]) => [
+  ...apps.filter((a) => !LAST.includes(a.id)),
+  ...LAST.flatMap((id) => apps.filter((a) => a.id === id)),
+];
+
+/** Apps waiting for a reviewer's decision (Review's icon shows while there are any). */
+export const waitingForReview = (state: MiniappState | undefined) =>
+  state?.canReview ? MINIAPPS.filter((m) => needsReview(m, state)).length : 0;
 
 export type Tile =
   | IconTile
@@ -32,14 +43,12 @@ function defaultKeys(apps: MiniappDefinition[], hasWidget: (a: MiniappDefinition
   return [
     CLOCK_KEY,
     ...apps.filter(hasWidget).map((a) => widgetKey(a.id)),
-    ...apps.map((a) => a.id),
-    'store',
-    'wallpaper',
+    ...lastly(apps).map((a) => a.id),
   ];
 }
 
-function iconOf(key: string, enabled: Set<string>): IconTile | null {
-  if (key === 'store' || key === 'wallpaper') return { key, kind: 'builtin' };
+function iconOf(key: string, enabled: Set<string>, waiting = 0): IconTile | null {
+  if (key === 'review') return waiting ? { key, kind: 'builtin', waiting } : null;
   const app = miniappById(key);
   return app && enabled.has(key) ? { key, kind: 'app', app } : null;
 }
@@ -49,13 +58,14 @@ function tileOf(
   enabled: Set<string>,
   folders: Folders,
   widgets: Set<string>,
+  waiting: number,
 ): Tile | null {
   if (key === CLOCK_KEY) return { key: CLOCK_KEY, kind: 'clock' };
   if (key.startsWith('folder:')) {
     const id = key.slice(7);
     const f = folders[id];
     if (!f) return null;
-    const items = f.apps.map((k) => iconOf(k, enabled)).filter((t): t is IconTile => !!t);
+    const items = f.apps.map((k) => iconOf(k, enabled, waiting)).filter((t): t is IconTile => !!t);
     return items.length ? { key, kind: 'folder', id, name: f.name, items } : null;
   }
   if (key.startsWith('widget:')) {
@@ -63,7 +73,7 @@ function tileOf(
     return app && widgets.has(app.id) ? { key, kind: 'widget', app } : null;
   }
   // Apps no longer on the screen (or not in this build) are skipped, and keep their place.
-  return iconOf(key, enabled);
+  return iconOf(key, enabled, waiting);
 }
 
 /**
@@ -77,6 +87,7 @@ export function screenTiles(state: MiniappState | undefined): Tile[] {
   const hasWidget = (a: MiniappDefinition) => !!a.Widget && may(a, state, 'app.widget');
   const widgets = new Set(apps.filter(hasWidget).map((a) => a.id));
   const folders = state?.settings.folders ?? {};
+  const waiting = waitingForReview(state);
   const keys = state?.settings.layout ?? defaultKeys(apps, hasWidget);
   // An icon in a folder on the screen is shown only there, wherever else its key appears.
   const seen = new Set<string>(
@@ -86,13 +97,13 @@ export function screenTiles(state: MiniappState | undefined): Tile[] {
   const add = (k: string) => {
     if (seen.has(k)) return;
     seen.add(k);
-    const t = tileOf(k, enabled, folders, widgets);
+    const t = tileOf(k, enabled, folders, widgets, waiting);
     if (t) tiles.push(t);
   };
   keys.forEach(add);
-  apps.forEach((a) => add(a.id));
-  add('store');
-  add('wallpaper');
+  lastly(apps).forEach((a) => add(a.id));
+  // A reviewer sees Review while anything waits: the way in before the Store is published.
+  add('review');
   return tiles;
 }
 

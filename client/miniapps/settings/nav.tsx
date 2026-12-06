@@ -1,6 +1,13 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { cn, type Glyph, type MiniappListItem, type Reach, type StorageInfo } from '@miniapp/sdk';
+import {
+  cn,
+  type Glyph,
+  type MiniappListItem,
+  type MiniappPermission,
+  type Reach,
+  type StorageInfo,
+} from '@miniapp/sdk';
 
 /** The pages of Settings. */
 export type Page =
@@ -9,7 +16,11 @@ export type Page =
   | { kind: 'appData'; id: string }
   | { kind: 'storage' }
   | { kind: 'permissions' }
-  | { kind: 'about' };
+  | { kind: 'about' }
+  /** An app's request (`ask:<id>:<p1>+<p2>`). */
+  | { kind: 'ask'; id: string; perms: MiniappPermission[] }
+  /** Choosing what an app may read (`pick:<id>`). */
+  | { kind: 'pick'; id: string };
 
 export interface Nav {
   open: (p: Page) => void;

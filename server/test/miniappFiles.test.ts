@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { LIMITS } from '../src/services/miniappFileService.js';
-import { loggedInAs, signedUpAgent } from './helpers.js';
+import { answerForTest, loggedInAs, signedUpAgent } from './helpers.js';
 import { publishForTest } from './memory3.js';
 
 type Agent = Awaited<ReturnType<typeof signedUpAgent>>['agent'];
@@ -17,10 +17,7 @@ async function install(agent: Agent, id: string) {
   ).body;
   const asked = (state.catalog[id].granted as string[]).filter((p) => state.tiers[p] !== 'normal');
   if (asked.length && !state.catalog[id].system)
-    await agent
-      .put(`/api/miniapps/apps/${id}/permissions`)
-      .send({ consent: Object.fromEntries(asked.map((p) => [p, true])) })
-      .expect(200);
+    await answerForTest(agent, id, Object.fromEntries(asked.map((p) => [p, true]))).expect(200);
 }
 
 const saved = { ...LIMITS };
@@ -37,7 +34,7 @@ describe('miniapp files (app.files)', () => {
     const denied = await put(agent, 'plain').expect(403);
     expect(denied.body.error.code).toBe('MINIAPP_PERMISSION');
     await agent.get('/api/miniapps/apps/plain/gateway/files').expect(403);
-    await agent.post('/api/miniapps/apps/wallpaper/gateway/files').expect(400);
+    await agent.post('/api/miniapps/apps/review/gateway/files').expect(400);
 
     const file = (await put(agent, 'album', 'note.txt').expect(201)).body.file;
     const folders = (await agent.get('/api/documents/folders').expect(200)).body.items;
@@ -187,7 +184,7 @@ describe('system apps and kernel.apps', () => {
 
   it('lets a kernel app add, remove and clear other apps', async () => {
     publishForTest('admin', ['kernel.apps']);
-    publishForTest('album', ['app.files', 'app.storage']);
+    publishForTest('album', ['app.files', 'app.storage', 'app.widget']);
     publishForTest('weak', ['system.apps']);
     const { agent } = await signedUpAgent();
     await install(agent, 'admin');
@@ -202,10 +199,14 @@ describe('system apps and kernel.apps', () => {
       .send({ enabled: true })
       .expect(200);
     expect(on.body.state.apps.album).toMatchObject({ enabled: true });
-    await agent
-      .put('/api/miniapps/apps/album/permissions')
-      .send({ consent: { 'app.files': true } })
+    // Its widget on Home, from the Store app.
+    const home = await agent
+      .put('/api/miniapps/apps/admin/gateway/apps/album')
+      .send({ onHome: true })
       .expect(200);
+    expect(home.body.state.apps.album).toMatchObject({ onHome: true });
+    await agent.put('/api/miniapps/apps/admin/gateway/apps/album').send({}).expect(400);
+    await answerForTest(agent, 'album', { 'app.files': true }).expect(200);
     const file = (await put(agent, 'album').expect(201)).body.file;
     await agent
       .put('/api/miniapps/apps/album/data')

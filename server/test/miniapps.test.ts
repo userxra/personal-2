@@ -1,7 +1,7 @@
 import request from 'supertest';
 import sharp from 'sharp';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { app, loggedInAs, signedUpAgent } from './helpers.js';
+import { answerForTest, app, loggedInAs, signedUpAgent, systemAppForTest } from './helpers.js';
 import { memoryFiles } from './memory.js';
 import { miniappRepo, publishForTest } from './memory3.js';
 
@@ -169,8 +169,10 @@ describe('miniapps', () => {
   });
 
   it('keeps up to 15 wallpaper pictures in Documents / Miniapps / wallpaper', async () => {
+    systemAppForTest('wallpaper', ['system.wallpaper']);
     const { agent } = await signedUpAgent();
-    const upload = () => agent.post('/api/miniapps/wallpapers').attach('file', png, 'w.png');
+    const W = '/api/miniapps/apps/wallpaper/gateway/wallpaper';
+    const upload = () => agent.post(`${W}/pictures`).attach('file', png, 'w.png');
     const png = await pngOf();
     const first = (await upload().expect(201)).body.file;
     expect(first).toMatchObject({ mime: 'image/png', hasThumb: true });
@@ -182,38 +184,62 @@ describe('miniapps', () => {
       reservedFor: 'miniapps',
     });
 
-    const set = await agent.put('/api/miniapps/wallpaper').send({ file: first.id }).expect(200);
+    const set = await agent.put(W).send({ file: first.id }).expect(200);
     expect(set.body.settings.wallpaper).toEqual({ kind: 'file', id: first.id });
+    await agent.get(`${W}/pictures/${first.id}/thumb`).expect(200);
+    // The screen draws it without an app.
     await agent.get(`/api/miniapps/wallpapers/${first.id}/file`).expect(200);
     await agent.get(`/api/miniapps/wallpapers/${first.id}/thumb`).expect(200);
-    await agent.put('/api/miniapps/wallpaper').send({ file: 'nope' }).expect(404);
+    await agent.put(W).send({ file: 'nope' }).expect(404);
 
     for (let i = 1; i < 15; i++) await upload().expect(201);
     const full = await upload().expect(409);
     expect(full.body.error.code).toBe('MINIAPP_FILE_LIMIT');
-    const list = (await agent.get('/api/miniapps/wallpapers').expect(200)).body;
-    expect(list).toMatchObject({ legacy: null, limit: 15 });
+    const list = (await agent.get(W).expect(200)).body;
+    expect(list).toMatchObject({
+      legacy: null,
+      limit: 15,
+      current: { kind: 'file', id: first.id },
+    });
     expect(list.items).toHaveLength(15);
 
     // Deleting the picture in use goes back to the default.
-    const after = await agent.delete(`/api/miniapps/wallpapers/${first.id}`).expect(200);
+    const after = await agent.delete(`${W}/pictures/${first.id}`).expect(200);
     expect(after.body.settings.wallpaper).toEqual({ kind: 'template', id: 'plain' });
     await agent.get(`/api/miniapps/wallpapers/${first.id}/file`).expect(404);
     // Only pictures; and a document elsewhere is never a wallpaper.
     await agent
-      .post('/api/miniapps/wallpapers')
+      .post(`${W}/pictures`)
       .attach('file', Buffer.from('x'), { filename: 'x.txt', contentType: 'text/plain' })
       .expect(400);
     const loose = (await agent.post('/api/documents').attach('file', png, 'p.png').expect(201)).body
       .document;
-    await agent.put('/api/miniapps/wallpaper').send({ file: loose.id }).expect(404);
+    await agent.put(W).send({ file: loose.id }).expect(404);
     await agent.get(`/api/miniapps/wallpapers/${loose.id}/file`).expect(404);
-    const tpl = await agent.put('/api/miniapps/wallpaper').send({ template: 'dawn' }).expect(200);
+    const tpl = await agent.put(W).send({ template: 'dawn' }).expect(200);
     expect(tpl.body.settings.wallpaper).toEqual({ kind: 'template', id: 'dawn' });
   });
 
+  it('changes the wallpaper only through an app holding system.wallpaper', async () => {
+    publishForTest('other', ['app.storage']);
+    const { agent } = await signedUpAgent();
+    await agent.put('/api/miniapps/apps/other').send({ enabled: true }).expect(200);
+    const refused = await agent
+      .put('/api/miniapps/apps/other/gateway/wallpaper')
+      .send({ template: 'dawn' })
+      .expect(403);
+    expect(refused.body.error.code).toBe('MINIAPP_PERMISSION');
+    // Not published yet: nothing to call.
+    await agent.get('/api/miniapps/apps/wallpaper/gateway/wallpaper').expect(403);
+    // The site itself no longer changes it.
+    await agent.put('/api/miniapps/wallpaper').send({ template: 'dawn' }).expect(404);
+    await agent.get('/api/miniapps/wallpapers').expect(404);
+  });
+
   it('keeps the first version’s picture, listed and counted, until it is deleted', async () => {
+    systemAppForTest('wallpaper', ['system.wallpaper']);
     const { agent, user } = await signedUpAgent();
+    const W = '/api/miniapps/apps/wallpaper/gateway/wallpaper';
     const version = 'aaaaaaaaaaaaaaaa';
     const path = `users/${user.id}/miniapps/wallpaper-${version}`;
     memoryFiles.set(path, { data: await pngOf(), contentType: 'image/webp' });
@@ -221,29 +247,30 @@ describe('miniapps', () => {
       wallpaper: { kind: 'image', version },
       wallpaperPath: path,
     });
-    const list = (await agent.get('/api/miniapps/wallpapers').expect(200)).body;
+    const list = (await agent.get(W).expect(200)).body;
     expect(list.legacy).toEqual({ version });
     await agent.get(`/api/miniapps/wallpaper/${version}`).expect(200);
+    await agent.get(`${W}/legacy/${version}`).expect(200);
     // Choosing something else keeps it.
-    await agent.put('/api/miniapps/wallpaper').send({ template: 'dawn' }).expect(200);
+    await agent.put(W).send({ template: 'dawn' }).expect(200);
     await agent.get(`/api/miniapps/wallpaper/${version}`).expect(200);
-    const back = await agent.put('/api/miniapps/wallpaper').send({ image: version }).expect(200);
+    const back = await agent.put(W).send({ image: version }).expect(200);
     expect(back.body.settings.wallpaper).toEqual({ kind: 'image', version });
     for (let i = 0; i < 14; i++)
       await agent
-        .post('/api/miniapps/wallpapers')
+        .post(`${W}/pictures`)
         .attach('file', await pngOf(), 'w.png')
         .expect(201);
     await agent
-      .post('/api/miniapps/wallpapers')
+      .post(`${W}/pictures`)
       .attach('file', await pngOf(), 'w.png')
       .expect(409);
 
-    const gone = await agent.delete('/api/miniapps/wallpapers/legacy').expect(200);
+    const gone = await agent.delete(`${W}/pictures/legacy`).expect(200);
     expect(gone.body.settings.wallpaper).toEqual({ kind: 'template', id: 'plain' });
     expect(memoryFiles.has(path)).toBe(false);
     await agent.get(`/api/miniapps/wallpaper/${version}`).expect(404);
-    await agent.delete('/api/miniapps/wallpapers/legacy').expect(404);
+    await agent.delete(`${W}/pictures/legacy`).expect(404);
   });
 });
 
@@ -392,10 +419,10 @@ describe('miniapp review and permissions', () => {
     // Above the normal tier, the owner answers too, as on a phone.
     const unasked = await agent.get('/api/miniapps/apps/stats/gateway/apps').expect(403);
     expect(unasked.body.error.code).toBe('MINIAPP_CONSENT');
-    await agent
-      .put('/api/miniapps/apps/stats/permissions')
-      .send({ consent: { 'system.apps': true, 'system.usage.miniapps': true } })
-      .expect(200);
+    await answerForTest(agent, 'stats', {
+      'system.apps': true,
+      'system.usage.miniapps': true,
+    }).expect(200);
 
     const usage = await agent
       .get('/api/miniapps/apps/stats/gateway/usage/miniapps')

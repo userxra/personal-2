@@ -1,11 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type {
-  DocumentFile,
-  MiniappPermission,
-  MiniappSettings,
-  MiniappState,
-  MiniappWallpapers,
-} from '../../../../shared/types';
+import type { MiniappSettings, MiniappState } from '../../../../shared/types';
 import { apiFetch } from '../../lib/apiFetch';
 import { isLive } from './access';
 import { MINIAPPS } from './registry';
@@ -62,60 +56,6 @@ export function useDeleteData() {
   });
 }
 
-export const WALLPAPERS_KEY = ['miniapps', 'wallpapers'] as const;
-
-/** The owner's own wallpaper pictures (Documents / Miniapps / wallpaper). */
-export function useWallpapers() {
-  return useQuery({
-    queryKey: WALLPAPERS_KEY,
-    queryFn: () => apiFetch<MiniappWallpapers>('/miniapps/wallpapers'),
-    staleTime: 60_000,
-  });
-}
-
-type WallpaperChoice = { template: string } | { file: string } | { image: string };
-
-export function useSetWallpaper() {
-  const qc = useQueryClient();
-  const apply = (settings: MiniappSettings) =>
-    qc.setQueryData<MiniappState>(STATE_KEY, (s) => (s ? { ...s, settings } : s));
-  const choose = useMutation({
-    mutationFn: (body: WallpaperChoice) =>
-      apiFetch<{ settings: MiniappSettings }>('/miniapps/wallpaper', { method: 'PUT', body }),
-    onSuccess: ({ settings }) => apply(settings),
-  });
-  /** One picture; the list refreshes when all of a batch is done (`onSettled` of the caller). */
-  const upload = useMutation({
-    mutationFn: (file: File) => {
-      const form = new FormData();
-      form.append('file', file);
-      return apiFetch<{ file: DocumentFile }>('/miniapps/wallpapers', {
-        method: 'POST',
-        body: form,
-      });
-    },
-    onSettled: () => void qc.invalidateQueries({ queryKey: WALLPAPERS_KEY }),
-  });
-  /** A picture's id, or `legacy` for the first version's picture. */
-  const remove = useMutation({
-    mutationFn: (id: string) =>
-      apiFetch<{ settings: MiniappSettings }>(`/miniapps/wallpapers/${id}`, { method: 'DELETE' }),
-    onSuccess: ({ settings }, id) => {
-      apply(settings);
-      qc.setQueryData<MiniappWallpapers>(WALLPAPERS_KEY, (w) =>
-        w
-          ? {
-              ...w,
-              items: w.items.filter((f) => f.id !== id),
-              legacy: id === 'legacy' ? null : w.legacy,
-            }
-          : w,
-      );
-    },
-  });
-  return { choose, upload, remove };
-}
-
 /** Saves the screen's arrangement (and folders, when given); the screen shows it at once. */
 export function useSetLayout() {
   const qc = useQueryClient();
@@ -136,30 +76,5 @@ export function useSetLayout() {
       if (ctx?.before) qc.setQueryData(STATE_KEY, ctx.before);
     },
     onSuccess: ({ state }) => qc.setQueryData(STATE_KEY, state),
-  });
-}
-
-/**
- * The owner's answers about an app's permissions (true: allow). The new state is applied at
- * once, so the app's toolkit sees the change.
- */
-export function useSetConsent() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({
-      id,
-      consent,
-    }: {
-      id: string;
-      consent: Partial<Record<MiniappPermission, boolean>>;
-    }) =>
-      apiFetch<{ state: MiniappState }>(`/miniapps/apps/${id}/permissions`, {
-        method: 'PUT',
-        body: { consent },
-      }),
-    onSuccess: ({ state }, { id }) => {
-      qc.setQueryData(STATE_KEY, state);
-      void qc.invalidateQueries({ queryKey: ['miniapps', 'gateway', id] });
-    },
   });
 }

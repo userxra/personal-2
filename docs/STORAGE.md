@@ -94,4 +94,7 @@ by `documentService` and `folderService`:
   that (each app's data and files against its limits, all apps' files against theirs, the
   wallpaper's pictures), through the gateway (`storageInfo`). Documents' own storage stays in
   Documents: miniapps never see it. With `documents.read` (asked when used), an app may list and
-  open the owner's own files, read only.
+  open only the folders and files the owner picked for it in Settings; with `documents.all`
+  (special access, warned about) all of the owner's own files. Read only, never managed folders.
+- Wallpaper pictures are kept and deleted only by the Wallpaper app (`system.wallpaper`,
+  gateway `wallpaper/pictures`); the site only reads them to draw the screen.
